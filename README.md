@@ -16,6 +16,10 @@ then allows it, asks a person, or blocks it. Afterwards it watches, and undoes w
 
 ## The demo
 
+https://github.com/user-attachments/assets/36de4ec4-252b-48ec-a49a-6cc2f072821b
+
+Two and a half minutes, recorded from a real run. The voice is computer-made. [How it was made, and what is scripted](demo/README.md)
+
 CI runs this on every change, on a [real cluster](.github/workflows/cluster.yml) with a real PostgreSQL holding 1000
 orders. The agent and the approver follow a [script](deploy/kind/demo.py); everything else is the real thing.
 
