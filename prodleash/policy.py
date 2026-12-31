@@ -8,7 +8,7 @@ from prodleash.analyze import assess
 from prodleash.change import Change, Facts, change_hash
 from prodleash.impact import Environment, Impact, Outcome, required_outcome
 
-POLICY_VERSION = "3"
+POLICY_VERSION = "4"
 
 
 @dataclass(frozen=True)

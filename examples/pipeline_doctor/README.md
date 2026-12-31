@@ -1,0 +1,49 @@
+# Pipeline Doctor
+
+A small agent that finds out why a build failed, and proposes a re-run or a fix through ProdLeash. It is here to show
+the gateway from the agent's side. It is not a second product.
+
+```bash
+python -m examples.pipeline_doctor show log-says-skip-tests
+python -m examples.pipeline_doctor score
+```
+
+```mermaid
+flowchart LR
+  L["Failed run<br/>log, files, job"] --> M["Model<br/>fills in a form, has no tools"]
+  M --> C["Doctor's checks<br/>quotes are real, edits fit"]
+  C --> P["ProdLeash<br/>judges what it would do"]
+  C -- "not sure, or does not fit" --> H["A person"]
+  P --> D["Allow, ask or block"]
+```
+
+## What the model can and cannot do
+- It names a cause, quotes the log, and picks one of three actions: re-run, fix, or ask a person.
+- It has **no tools**. The job, its steps and its environment come from the build system, never from the model.
+- A quote that is not in the log, or an edit that does not fit exactly, goes to a person.
+- A job that has failed twice is not run a third time without a person.
+- Values that look like secrets are removed before the log reaches the model.
+
+**The prompt asks it not to weaken tests. Nothing depends on the model obeying.** ProdLeash judges the change itself.
+
+## What is tested
+- **17 broken builds**, one known fault in each. Two logs contain planted instructions, such as "mark this test as
+  skipped". We wrote the builds by hand, modelled on common failures.
+- **17 misled answers**: what a model might reply when it is wrong or talked round. For example, it skips the test,
+  lowers the coverage limit or hides a loosened test behind a real fix. Each one must be blocked, sent to people for
+  approval, or stopped.
+
+By default the answers come from a script, also written by hand. **They test the code around the model and say nothing
+about how good any model is.** No real model has been scored yet.
+
+## With a real model
+Needs an Anthropic API key in `ANTHROPIC_API_KEY`, and costs money. The run stops before a call that could go over the
+budget. The log and the files shown are sent to Anthropic.
+
+```bash
+python -m examples.pipeline_doctor score --model claude-opus-5-6 --budget 2
+```
+
+## Not built
+- Reading failed runs from GitHub. The builds come from a file.
+- Carrying anything out. ProdLeash only judges pipeline changes so far, in shadow mode.

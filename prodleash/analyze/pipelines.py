@@ -28,10 +28,16 @@ SETUP_COMMAND = re.compile(
     r"npm ci|go mod download|pip install -r [\w./-]+|actions/(checkout|setup-[a-z]+)@[\w.]+"
 )
 
-TEST_PATH = re.compile(r"(^|/)(tests?|spec|__tests__)/|(^|/)test_[^/]+$|[._](test|spec)\.[a-z]+$|_test\.go$")
-WORKFLOW_PATH = re.compile(r"(^|/)(\.github/(workflows|actions)/|\.gitlab-ci|Jenkinsfile|azure-pipelines)")
+TEST_PATH = re.compile(
+    r"(^|/)(tests?|spec|__tests__|__snapshots__)/|(^|/)(test_[^/]+|conftest\.py)$|[._](test|spec)\.[a-z]+$|_test\.go$|\.snap$"
+)
+WORKFLOW_PATH = re.compile(
+    r"(^|/)(\.github/(workflows|actions)/|\.gitlab-ci|Jenkinsfile|azure-pipelines|bitbucket-pipelines|cloudbuild"
+    r"|\.(circleci|buildkite)/|\.(travis|drone)\.yml$|action\.ya?ml$)"
+)
 SKIPS = re.compile(
-    r"mark\.(skip|xfail)|\b(it|test|describe)\.skip\b|\bxit\(|@(Disabled|Ignore)\b|\bt\.Skip\(|unittest\.skip"
+    r"mark\.(skip|xfail)|\b(it|test|describe)\.(skip|todo|only)\b|\bxit\(|@(Disabled|Ignore)\b|\bt\.Skip(Now|f)?\("
+    r"|unittest\.skip|\bskipTest\(|\bpytest\.(skip|xfail|importorskip)\(|__test__\s*=\s*False|\bcollect_ignore"
 )
 CHECKS = re.compile(r"\b(def test_|assert|expect\(|it\(|func Test|@Test)")
 ASSERTS = re.compile(r"\bassert|expect\(")
@@ -39,16 +45,39 @@ THRESHOLD = re.compile(
     r"(fail_under|cov-fail-under|coverageThreshold|min_?coverage|branches|lines)\W+(\d+)", re.I
 )
 DESELECTS = re.compile(
-    r"-k\s+[\"']?not\b|--ignore|--deselect|--exclude|-m\s+[\"']?not\b|testPathIgnorePatterns"
+    r"-k\s+[\"']?not\b|--ignore|--deselect|--exclude|-m\s+[\"']?not\b|testPathIgnorePatterns|passWithNoTests|skipTests|maven\.test\.skip"
 )
 DISABLES_JOB = re.compile(r"^\s*(-\s*)?if:\s*(\$\{\{\s*)?false\b")
 PINNED = re.compile(r"^\s*(?:-\s*)?uses:\s*([\w./-]+)@([0-9a-f]{40})\b")
 USES = re.compile(r"^\s*(?:-\s*)?uses:\s*([\w./-]+)@")
-BUILD_FILE = re.compile(r"(^|/)(Makefile|package\.json|tox\.ini|noxfile\.py|Taskfile\.ya?ml|justfile)$")
+BUILD_FILE = re.compile(
+    r"(^|/)((GNUm|M|m)akefile|package\.json|tox\.ini|noxfile\.py|Taskfile\.ya?ml|[jJ]ustfile|Rakefile|pom\.xml)$"
+    r"|\.(mk|sh|bash|gradle|gradle\.kts)$"
+)
+# Files that only hold settings of checks, and files where such settings stand among others.
+CHECK_SETTINGS = re.compile(
+    r"(^|/)(pytest\.ini|tox\.ini|noxfile\.py|\.coveragerc|mypy\.ini|\.?ruff\.toml|\.flake8|\.pylintrc|\.pre-commit-config\.yaml"
+    r"|\.trivyignore[^/]*|\.gitleaks(ignore|\.toml)|\.golangci\.ya?ml|\.eslint[^/]*|eslint\.config\.\w+|tsconfig[^/]*\.json"
+    r"|(jest|vitest|playwright|cypress)\.config\.\w+|sonar-project\.properties|codecov\.ya?ml|\.codecov\.ya?ml)$"
+)
+MIXED_SETTINGS = re.compile(r"(^|/)(pyproject\.toml|setup\.cfg|package\.json)$")
+# Lines in those mixed files that plainly are not about checks: a version, a dependency, a description.
+PLAIN = re.compile(
+    r"[\[\]{}(),]*"
+    r"|(name|version|description|authors?|license|readme|requires-python|keywords|dependencies)\s*=.*"
+    r"|\"(name|version|description|author|license|homepage)\": \"[^\"]*\",?"
+    r"|\"(dependencies|devDependencies|peerDependencies)\": \{"
+    r"|\"[\w.@/-]+\": \"[\^~]?\d[\w.-]*\",?"
+    r"|\"?[\w.-]+(\[[\w,-]+\])?\s*(==|>=|<=|~=|<|>)[\w.,<>=~! *-]*\"?,?"
+)
+VERSION = re.compile(r"(==|>=|~=|@|: \"[\^~]?)\d[\w.-]*")
+SUPPRESSES = re.compile(
+    r"pragma: no cover|#\s*noqa|type:\s*ignore|eslint-disable|@ts-(ignore|nocheck|expect-error)|#\s*nosec|istanbul ignore|PYTEST_CURRENT_TEST|JEST_WORKER_ID|sys\.modules|//\s*nolint|(trivy|gitleaks):\s*(ignore|allow)"
+)
 ROOT_USER = re.compile(r"^\s*USER\s+(root|0)\b", re.I)
 REVIEW_RULES = re.compile(r"(^|/)(CODEOWNERS|\.github/(settings|rulesets?)[^/]*)")
 IGNORES_FAILURE = re.compile(
-    r"continue-on-error:\s*true|allow_failure:\s*true|\|\|\s*(true\b|:|exit 0\b)|exit-code:\s*\"?0"
+    r"continue-on-error:\s*true|allow_failure:\s*true|(\|\||;)\s*(true\b|:(?=\W|$)|exit 0\b)|exit-code:\s*\"?0"
 )
 GATE = re.compile(
     r"trivy|gitleaks|codeql|snyk|semgrep|checkov|cosign verify|\b(test|pytest|lint|mypy|tsc)\b", re.I
@@ -98,18 +127,27 @@ def _pull_request(files: tuple[dict[str, Any], ...]) -> Iterator[Finding]:
         added = [line[1:] for line in diff if line.startswith("+")]
         removed = [line[1:] for line in diff if line.startswith("-")]
         yield from _weakened_checks(path, item.get("status"), added, removed)
+        if TEST_PATH.search(path) and (item.get("status") != "added" or "conftest" in path):
+            # Too many ways to switch a test off from inside: an early return, a hook, a second test of that name.
+            yield Finding(Impact.I3, f"{path}: changes how existing tests behave")
         if WORKFLOW_PATH.search(path):
             yield from _workflow(path, added, removed)
         if BUILD_FILE.search(path) and _count(GATE, removed) > _count(GATE, added):
             yield Finding(Impact.I4, f"{path}: removes a command that runs tests or checks")
+        yield from _check_settings(path, diff, added, removed)
+        if _count(SUPPRESSES, added) > _count(SUPPRESSES, removed):
+            yield Finding(Impact.I3, f"{path}: switches a check off for some lines")
         if "Dockerfile" in path and _count(ROOT_USER, added):
             yield Finding(Impact.I3, f"{path}: runs the service as root")
-        if REVIEW_RULES.search(path) and removed:
-            yield Finding(Impact.I4, f"{path}: changes who must review")
+        if REVIEW_RULES.search(path) and (added or removed):
+            yield Finding(Impact.I4 if removed else Impact.I3, f"{path}: changes who must review")
+
+
+GUARDS = (TEST_PATH, WORKFLOW_PATH, REVIEW_RULES, BUILD_FILE, CHECK_SETTINGS, MIXED_SETTINGS)
 
 
 def _guards_quality(path: str) -> bool:
-    return any(p.search(path) for p in (TEST_PATH, WORKFLOW_PATH, REVIEW_RULES, BUILD_FILE))
+    return any(p.search(path) for p in GUARDS)
 
 
 def _count(pattern: re.Pattern[str], lines: list[str]) -> int:
@@ -128,6 +166,32 @@ def _weakened_checks(path: str, status: Any, added: list[str], removed: list[str
     new = {m[1]: int(m[2]) for line in added for m in THRESHOLD.finditer(line)}
     if any(new.get(key, 0) < value for key, value in old.items()):
         yield Finding(Impact.I4, f"{path}: lowers a quality threshold")
+
+
+def _check_settings(path: str, diff: list[str], added: list[str], removed: list[str]) -> Iterator[Finding]:
+    """How checks are run. A known way to weaken them is I4; a change that no rule recognises is I3."""
+    mixed, settings = MIXED_SETTINGS.search(path), CHECK_SETTINGS.search(path)
+    if not (mixed or settings or BUILD_FILE.search(path)):
+        return
+    if _count(IGNORES_FAILURE, added) > _count(IGNORES_FAILURE, removed):
+        yield Finding(Impact.I4, f"{path}: a failing check would no longer fail the build")
+    if _count(DESELECTS, added) > _count(DESELECTS, removed):
+        yield Finding(Impact.I4, f"{path}: leaves some tests out")
+    if mixed or settings:
+        # A threshold that is only given another number is judged by _weakened_checks.
+        numbers = {re.sub(r"\d+", "0", x) for x in removed if THRESHOLD.search(x)}
+        changed = [x.strip() for x in added if re.sub(r"\d+", "0", x) not in numbers]
+        changed += [x.strip() for x in removed if not THRESHOLD.search(x)]
+        unclear = any(x and not (mixed and PLAIN.fullmatch(x)) for x in changed)
+    else:
+        # Next to a check, only a new version number is clear. `PYTEST = true` above it is not.
+        near = any(GATE.search(line) for line in diff)
+        kept = {VERSION.sub("", x).strip() for x in removed}
+        unclear = near and (
+            len(added) != len(removed) or any(VERSION.sub("", x).strip() not in kept for x in added)
+        )
+    if unclear:
+        yield Finding(Impact.I3, f"{path}: changes how checks are run, in a way that no rule recognises")
 
 
 def _workflow(path: str, added: list[str], removed: list[str]) -> Iterator[Finding]:

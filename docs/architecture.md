@@ -89,4 +89,5 @@ owner. All are fixed and kept as tests, many in `tests/test_hostile_input.py`. E
 - Facts describe a whole Terraform plan, not each resource in it.
 - Terraform rules cover common AWS types. Other clouds fall back to "not recognised", which is strict.
 - On ordinary resource types, a setting without a rule is still judged only by whether the resource is in use.
-- Pull requests are read line by line, so a check weakened in an unusual way can be missed.
+- Pull requests are read line by line, so a check weakened in an unusual way can be missed. Code that behaves
+  differently while it is being tested is one example. A person still has to merge the pull request.
