@@ -47,10 +47,16 @@ jobs:
           wait
       - name: Start the demo shop
         run: deploy/kind/up.sh
-      - name: Decide on live facts
+      - name: "Demo: an agent tries to delete the production database"
         run: |
           kubectl port-forward -n monitoring service/prometheus 9090 >/dev/null &
           . .local/planner.env
+          python -c "import sys; sys.path.insert(0, '.'); from tests.live.test_cluster import wait_for_traffic; wait_for_traffic()"
+          python deploy/kind/demo.py
+      - name: Tests on the live cluster
+        run: |
+          . .local/planner.env
+          kubectl patch configmap/orders-settings -n shop-prod -p '{"data": {"LOG_LEVEL": "info"}}'
           pytest tests/live -v
           python -m prodleash plan examples/live/delete-database-disk.json --targets config/targets.kind.yaml | tee /tmp/out
           grep -q "^BLOCK" /tmp/out

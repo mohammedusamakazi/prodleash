@@ -5,7 +5,7 @@ ProdLeash is the safety gateway between the two: an agent can propose any change
 would really do before anything happens.
 
 > **Status: early development.** For Kubernetes the whole path works: real facts, a decision,
-> [approval and execution](docs/approvals.md). Terraform and pipeline changes are decided on in shadow mode: recorded,
+> [approval and execution](docs/approvals.md), with [any MCP agent](docs/connect-an-agent.md). Terraform and pipeline changes are decided on in shadow mode: recorded,
 > never executed. See the [roadmap](#roadmap).
 
 ## The problem
@@ -107,7 +107,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 |---|---|---|
 | 0 | Threat model, labelled changes, baselines | Done |
 | 1 | Impact check, policy, audit log, shadow mode | Done |
-| 2 | Live facts, agent connection (MCP), approvals, executor | In progress: all but the MCP connection, for Kubernetes |
+| 2 | Live facts, agent connection (MCP), approvals, executor | Done for Kubernetes |
 | 3 | Verification, undo, earned autonomy | Planned |
 | 4 | Pipeline Doctor, a demo agent | Planned |
 | 5 | Packaging and demo video | Planned |

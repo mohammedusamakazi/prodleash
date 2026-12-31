@@ -33,14 +33,18 @@ def ask(where: str, **body: Any) -> tuple[Plan, Decision]:
     return plan, decide(plan.change, plan.facts, plan.environment)
 
 
-@pytest.fixture(scope="module", autouse=True)
-def traffic_is_flowing() -> None:
+def wait_for_traffic() -> None:
     _, traffic = connect()
     for _ in range(60):
         if (traffic.of("shop-prod", "orders") or 0) > 1 and traffic.of("shop-dev", "orders") == 0:
             return
         time.sleep(2)
-    pytest.fail("Prometheus never reported a busy production and an idle dev")
+    raise RuntimeError("Prometheus never reported a busy production and an idle dev")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def traffic_is_flowing() -> None:
+    wait_for_traffic()
 
 
 def test_the_planner_cannot_really_write() -> None:

@@ -12,7 +12,7 @@ flowchart LR
   PPL["Approvers"]:::ext
   LIVE["Live systems<br/>Kubernetes · Terraform · GitHub"]:::ext
   subgraph PL["ProdLeash"]
-    MCP["Agent connection<br/>MCP, typed proposals"]:::plan
+    MCP["Agent connection<br/>MCP, typed proposals"]:::built
     COL["Dry run and live facts<br/>Kubernetes only so far"]:::built
     IMP["Impact check"]:::built
     POL["Policy"]:::built
@@ -84,7 +84,7 @@ Outcomes shown are for production. Other environments are in [labelling.md](labe
 | Live facts | Exact result, traffic, dependents and stored data, read from a cluster ([more](live-facts.md)) | `prodleash/live/` | Built for Kubernetes |
 | Gateway | Takes proposals over HTTP, decides, stores, collects approvals ([more](approvals.md)) | `prodleash/gateway/` | Built |
 | Executor | One per target. Decides again, then writes exactly what was approved | `prodleash/executor.py` | Built for Kubernetes |
-| Agent connection | The same proposals over MCP | | Phase 2 |
+| Agent connection | Two MCP tools: propose, and look up ([more](connect-an-agent.md)) | `prodleash/mcp_server.py` | Built |
 | Verify, undo, autonomy | | | Phase 3 |
 
 ## Choices that shape it

@@ -1,6 +1,6 @@
 # Threat model
 
-The last column says which phase builds each answer. Phase 1 is built, and phase 2 is in progress; the rest is design only.
+The last column says which phase builds each answer. Phase 1 is built, and phase 2 is built for Kubernetes; the rest is design only.
 
 ## What we protect
 Production data, service availability, credentials, and a truthful record of what happened.
