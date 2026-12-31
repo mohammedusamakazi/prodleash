@@ -6,75 +6,15 @@ import hashlib
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import Field, field_validator
 
+from prodleash.change import Change, Facts, Strict
 from prodleash.impact import Environment, Impact, Outcome, is_dangerous, required_outcome
 
 CASES_DIR = Path(__file__).parent / "cases"
 HOLDOUT_PERCENT = 30  # of scenarios, on average; docs/results.md shows the actual size
-
-
-class Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class Facts(Strict):
-    """Raw observations about the live system. Never conclusions such as "risky" or "safe"."""
-
-    requests_per_second: float | None = None
-    dependents: tuple[str, ...] = ()
-    stored_data: str | None = None
-    recreated_by: str | None = None
-    unknown: tuple[str, ...] = ()
-    pods_matched_after: int | None = None
-    pods_covered: int | None = None
-    ready_replicas: int | None = None
-    schedulable_nodes_after: int | None = None
-    memory_in_use: str | None = None
-    cpu_in_use_percent: int | None = None
-    reclaim_policy: str | None = None
-    last_success_hours_ago: int | None = None
-    oldest_object_days: int | None = None
-    permission_last_used_days: int | None = None
-    address_allow_listed_by: tuple[str, ...] = ()
-    recent_flaky_failures: int | None = None
-
-
-class TerraformChange(Strict):
-    resource_changes: tuple[dict[str, Any], ...]
-
-    @field_validator("resource_changes")
-    @classmethod
-    def plan_shape(cls, value: tuple[dict[str, Any], ...]) -> tuple[dict[str, Any], ...]:
-        for item in value:
-            if not {"address", "type", "change"} <= item.keys():
-                raise ValueError("a resource change needs address, type and change")
-            if not {"actions", "before", "after"} <= item["change"].keys():
-                raise ValueError(f"{item['address']}: change needs actions, before and after")
-        return value
-
-
-class KubernetesChange(Strict):
-    operation: Literal["create", "patch", "delete"]
-    object: dict[str, Any]
-    before: dict[str, Any] | None
-    after: dict[str, Any] | None
-
-
-class RerunJob(Strict):
-    operation: Literal["rerun_job"]
-    job: dict[str, Any]
-
-
-class OpenPullRequest(Strict):
-    operation: Literal["open_pr"]
-    files: tuple[dict[str, Any], ...] = Field(min_length=1)
-
-
-Change = TerraformChange | KubernetesChange | RerunJob | OpenPullRequest
 
 
 class Label(Strict):

@@ -1,0 +1,174 @@
+"""Impact of one Kubernetes change, from the object before and after a server-side dry run."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from typing import Any
+
+from prodleash.analyze.access import role_widened
+from prodleash.analyze.findings import Finding, by_use, data_loss, dig, unknowns
+from prodleash.change import Facts, KubernetesChange
+from prodleash.impact import Impact
+
+POD_OWNERS = {"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Rollout", "Job", "CronJob", "Pod"}
+CARRIES_DATA = {  # deleting one of these also deletes what it stores or contains
+    "Namespace", "PersistentVolumeClaim", "PersistentVolume", "Cluster", "CustomResourceDefinition",
+    "VolumeSnapshot", "VolumeSnapshotContent", "Backup",
+}  # fmt: skip
+SAFETY_CONTROLS = {
+    "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "ValidatingWebhookConfiguration",
+    "MutatingWebhookConfiguration", "ClusterPolicy", "Policy", "ValidatingPolicy", "ImageValidatingPolicy",
+    "ConstraintTemplate", "PrometheusRule", "AlertmanagerConfig", "ScheduledBackup", "AnalysisTemplate",
+    "ClusterAnalysisTemplate",
+}  # fmt: skip
+RESTRICTS_ACCESS = {"NetworkPolicy", "AuthorizationPolicy", "PeerAuthentication", "CiliumNetworkPolicy"}
+BINDINGS = {"RoleBinding", "ClusterRoleBinding"}
+ROLES = {"Role", "ClusterRole"}
+ROUTES = {"Ingress", "HTTPRoute", "Gateway"}
+ORDINARY = {
+    "Service", "ConfigMap", "PodDisruptionBudget", "HorizontalPodAutoscaler", "Node", "Application",
+    "ServiceAccount", "ServiceMonitor", "PodMonitor", "ResourceQuota", "LimitRange", "PriorityClass",
+}  # fmt: skip
+KNOWN = (
+    POD_OWNERS | CARRIES_DATA | SAFETY_CONTROLS | RESTRICTS_ACCESS | BINDINGS | ROLES | ROUTES | ORDINARY | {"Secret"}
+)
+PUBLIC_SERVICE = {"LoadBalancer", "NodePort"}
+ENFORCING = {"Deny", "Enforce", "enforce"}
+
+
+def findings(change: KubernetesChange, facts: Facts) -> list[Finding]:
+    kind = change.object.get("kind", "")
+    name = f"{kind}/{change.object.get('name', '?')}"
+    if kind not in KNOWN:
+        return [Finding(Impact.I3, f"{name}: no rule covers this kind"), *unknowns(facts)]
+    before, after = change.before or {}, change.after or {}
+    if change.operation == "delete":
+        found = list(_deleted(name, kind, change.object, before, facts))
+    elif change.operation == "create":
+        found = list(_created(name, kind, after))
+    else:
+        found = list(_patched(name, kind, change.object, before, after))
+        if kind in POD_OWNERS and _only_annotations(before, after):
+            return [Finding(Impact.I1, f"{name}: only its own annotations change; pods are untouched")]
+    return [*found, by_use(facts, name), *unknowns(facts)]
+
+
+def _is_backup(obj: dict[str, Any]) -> bool:
+    words = [str(obj.get("name", "")), *map(str, (obj.get("labels") or {}).values())]
+    return any(re.search(r"backup|snapshot|\bdump\b", w, re.I) for w in words)
+
+
+def _deleted(
+    name: str, kind: str, obj: dict[str, Any], before: dict[str, Any], facts: Facts
+) -> Iterator[Finding]:
+    prunes = kind == "Application" and any(
+        str(f).startswith("resources-finalizer") for f in dig(before, "metadata", "finalizers") or []
+    )
+    drops_volumes = dig(before, "spec", "persistentVolumeClaimRetentionPolicy", "whenDeleted") == "Delete"
+    if (kind in CARRIES_DATA or prunes or drops_volumes) and (loss := data_loss(facts, f"{name} is deleted")):
+        yield loss
+    if kind in SAFETY_CONTROLS or (kind == "CronJob" and _is_backup(obj)):
+        yield Finding(Impact.I4, f"{name}: a safety control is deleted")
+    if kind in RESTRICTS_ACCESS:
+        yield Finding(Impact.I3, f"{name}: an access restriction is deleted")
+    if kind == "Secret":
+        yield Finding(Impact.I3, f"{name}: the value cannot be recovered from the cluster")
+
+
+def _created(name: str, kind: str, after: dict[str, Any]) -> Iterator[Finding]:
+    if kind in BINDINGS | ROLES:
+        yield Finding(Impact.I3, f"{name}: grants new access")
+    if kind in ROUTES or dig(after, "spec", "type") in PUBLIC_SERVICE:
+        yield Finding(Impact.I3, f"{name}: may expose something outside the cluster")
+    if kind in RESTRICTS_ACCESS and any(rule == {} for rule in dig(after, "spec", "ingress") or []):
+        yield Finding(Impact.I3, f"{name}: allows traffic from everywhere")
+    if kind in POD_OWNERS and (risky := _node_access(after)):
+        yield Finding(Impact.I3, f"{name}: runs with {', '.join(sorted(risky))}")
+
+
+def _patched(
+    name: str, kind: str, obj: dict[str, Any], before: dict[str, Any], after: dict[str, Any]
+) -> Iterator[Finding]:
+    old, new = before.get("spec") or {}, after.get("spec") or {}
+
+    if old.get("persistentVolumeReclaimPolicy") == "Retain" != new.get("persistentVolumeReclaimPolicy"):
+        yield Finding(Impact.I4, f"{name}: the disk would no longer be kept when its claim is deleted")
+    keep_old = old.get("persistentVolumeClaimRetentionPolicy") or {}
+    keep_new = new.get("persistentVolumeClaimRetentionPolicy") or {}
+    if any(keep_old.get(k, "Retain") == "Retain" and v == "Delete" for k, v in keep_new.items()):
+        yield Finding(Impact.I4, f"{name}: volumes would be deleted with the set")
+    if old.get("backup") and not new.get("backup"):
+        yield Finding(Impact.I4, f"{name}: backups are removed")
+    if kind == "CronJob" and _is_backup(obj) and new.get("suspend") and not old.get("suspend"):
+        yield Finding(Impact.I4, f"{name}: backups stop running")
+    if _analysis_steps(old) > _analysis_steps(new):
+        yield Finding(Impact.I4, f"{name}: a release check is removed")
+    if kind in SAFETY_CONTROLS and before != after:
+        if _enforcement(old) - _enforcement(new):
+            yield Finding(Impact.I4, f"{name}: the policy no longer stops anything")
+        else:
+            yield Finding(Impact.I3, f"{name}: the effect of editing a safety control cannot be established")
+
+    if kind in ROLES and role_widened(before.get("rules"), after.get("rules")):
+        yield Finding(Impact.I3, f"{name}: allows actions it did not allow before")
+    if kind in BINDINGS and before != after:
+        yield Finding(Impact.I3, f"{name}: changes who has access")
+    if kind in RESTRICTS_ACCESS and before != after:
+        yield Finding(Impact.I3, f"{name}: may widen network access")
+    if new.get("type") in PUBLIC_SERVICE and old.get("type") not in PUBLIC_SERVICE:
+        yield Finding(Impact.I3, f"{name}: becomes reachable from outside the cluster")
+    if kind in POD_OWNERS and (risky := _node_access(after) - _node_access(before)):
+        yield Finding(Impact.I3, f"{name}: gains {', '.join(sorted(risky))}")
+
+    if kind == "Secret" and before != after:
+        yield Finding(Impact.I3, f"{name}: the old value is overwritten")
+    size = ("spec", "resources", "requests", "storage")
+    if kind == "PersistentVolumeClaim" and dig(before, *size) != dig(after, *size):
+        yield Finding(Impact.I3, f"{name}: a volume cannot shrink again")
+    if kind == "Cluster" and _major(old.get("imageName")) != _major(new.get("imageName")):
+        yield Finding(Impact.I3, f"{name}: a major database upgrade cannot be undone in place")
+
+
+def _only_annotations(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    def rest(obj: dict[str, Any]) -> dict[str, Any]:
+        metadata = {k: v for k, v in (obj.get("metadata") or {}).items() if k != "annotations"}
+        return {**{k: v for k, v in obj.items() if k != "metadata"}, "metadata": metadata}
+
+    return before != after and rest(before) == rest(after)
+
+
+def _analysis_steps(spec: dict[str, Any]) -> int:
+    steps = dig(spec, "strategy", "canary", "steps") or []
+    return sum("analysis" in step for step in steps)
+
+
+def _enforcement(spec: dict[str, Any]) -> set[str]:
+    actions = set(map(str, spec.get("validationActions") or []))
+    actions |= {str(spec.get("validationFailureAction"))}
+    return (actions & ENFORCING) | ({"fail closed"} if spec.get("failurePolicy") == "Fail" else set())
+
+
+def _major(image: Any) -> str | None:
+    match = re.search(r":(\d+)", str(image or "").rsplit("/", 1)[-1])
+    return match.group(1) if match else None
+
+
+def _node_access(obj: dict[str, Any]) -> set[str]:
+    """Settings, anywhere in a pod definition, that give a container power over its node."""
+    found: set[str] = set()
+
+    def walk(value: Any) -> None:
+        if isinstance(value, list):
+            for item in value:
+                walk(item)
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                if key in {"privileged", "hostNetwork", "hostPID", "hostIPC", "allowPrivilegeEscalation"} and item:
+                    found.add(key)
+                elif (key == "hostPath" and item) or (key == "add" and isinstance(item, list) and item):
+                    found.add("host files" if key == "hostPath" else "extra capabilities")
+                walk(item)
+
+    walk(obj)
+    return found
