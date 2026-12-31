@@ -1,0 +1,10 @@
+# Targets for the demo cluster. Both environments share one cluster and are told apart by namespace.
+targets:
+  shop-prod:
+    environment: prod
+    namespaces: [shop-prod]
+  shop-dev:
+    environment: dev
+    namespaces: [shop-dev]
+    recreatable:
+      shop-dev/data-orders-db-0: the seed job

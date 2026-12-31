@@ -1,0 +1,257 @@
+"""Planning against a fake cluster: what is asked for, what is found, and what is refused."""
+
+import json
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import ValidationError
+
+from prodleash.impact import Environment, Outcome
+from prodleash.live.api import ApiError, KubeApi
+from prodleash.live.plan import Plan, Proposal, Refused, make_plan, merge_patch
+from prodleash.live.traffic import Traffic
+from prodleash.policy import decide
+from prodleash.targets import Target
+
+CORE = {"Service": "services", "ConfigMap": "configmaps", "Pod": "pods", "Namespace": "namespaces",
+        "PersistentVolumeClaim": "persistentvolumeclaims", "Secret": "secrets"}  # fmt: skip
+APIS = {
+    "/api/v1": CORE,
+    "/apis/apps/v1": {"Deployment": "deployments", "StatefulSet": "statefulsets", "DaemonSet": "daemonsets"},
+    "/apis/batch/v1": {"Job": "jobs", "CronJob": "cronjobs"},
+    "/apis/example.com/v1": {"Deployment": "deployments", "Tenant": "tenants"},
+}
+SHOP = Target(environment=Environment.PROD, namespaces=("shop",))
+
+
+def obj(kind: str, name: str, namespace: str = "shop", **body: Any) -> dict[str, Any]:
+    meta = {"name": name, "uid": f"uid-{name}", "resourceVersion": "7", **body.pop("metadata", {})}
+    if kind != "Namespace":
+        meta["namespace"] = namespace
+    return {"kind": kind, "metadata": meta, **body}
+
+
+def deployment(name: str, namespace: str = "shop", **spec: Any) -> dict[str, Any]:
+    template = {"metadata": {"labels": {"app": name}}, "spec": {"containers": [{"name": "c", **spec}]}}
+    return obj("Deployment", name, namespace, spec={"replicas": 2, "template": template})
+
+
+class Cluster:
+    def __init__(self, *objects: dict[str, Any]) -> None:
+        self.objects = list(objects)
+        self.forbidden: set[str] = set()
+        self.dry_run_status = 200
+        self.requests: list[httpx.Request] = []
+        self.rates: dict[str, float] = {}
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        path = request.url.path
+        root = next((r for r in APIS if path == r or path.startswith(r + "/")), None)
+        if root is None:
+            return httpx.Response(404, json={"message": "no such api"})
+        kinds = APIS[root]
+        if path == root:
+            listing = [{"name": p, "kind": k, "namespaced": k != "Namespace"} for k, p in kinds.items()]
+            return httpx.Response(200, json={"resources": listing})
+        parts = path.removeprefix(root + "/").split("/")
+        namespace = parts[1] if parts[0] == "namespaces" and len(parts) > 2 else None
+        parts = parts[2:] if namespace else parts
+        kind = next(k for k, p in kinds.items() if p == parts[0])
+        if kind in self.forbidden:
+            return httpx.Response(403, json={"message": "forbidden"})
+        found = [o for o in self.objects if o["kind"] == kind]
+        if request.method == "GET" and len(parts) == 1:
+            start = int(request.url.params.get("continue", 0))
+            more = {"continue": str(start + 2)} if len(found) > start + 2 else {}
+            return httpx.Response(200, json={"items": found[start : start + 2], "metadata": more})
+        if request.method != "GET":
+            assert request.url.params["dryRun"] == "All", "a real write was sent"
+            if self.dry_run_status != 200:
+                return httpx.Response(self.dry_run_status, json={"message": "no"})
+        if request.method == "POST":
+            return httpx.Response(201, json=json.loads(request.content))
+        for o in found:
+            if (o["metadata"]["name"], o["metadata"].get("namespace")) == (parts[1], namespace):
+                body = merge_patch(o, json.loads(request.content)) if request.method == "PATCH" else o
+                return httpx.Response(200, json=body)
+        return httpx.Response(404, json={"message": "not found"})
+
+    def prometheus(self, request: httpx.Request) -> httpx.Response:
+        query = request.url.params["query"]
+        rate = next((r for name, r in self.rates.items() if f'service="{name}"' in query), None)
+        result = [] if rate is None else [{"value": [0, str(rate)]}]
+        return httpx.Response(200, json={"data": {"result": result}})
+
+    def plan(self, target: Target = SHOP, **body: Any) -> Plan:
+        body = {"agent": "a", "target": "shop", "namespace": "shop", "api_version": "v1", **body}
+        api = KubeApi(httpx.Client(base_url="https://kube", transport=httpx.MockTransport(self)))
+        prometheus = httpx.Client(base_url="http://prom", transport=httpx.MockTransport(self.prometheus))
+        return make_plan(Proposal.model_validate(body), target, api, Traffic(prometheus))
+
+
+def service(name: str, namespace: str = "shop") -> dict[str, Any]:
+    return obj("Service", name, namespace, spec={"selector": {"app": name}})
+
+
+@pytest.fixture
+def cluster() -> Cluster:
+    env = [{"name": "DB", "value": "postgres://db:5432/orders"}]
+    settings = [{"configMapRef": {"name": "settings"}}]
+    claims = [{"metadata": {"name": "data"}}]
+    template = {"metadata": {"labels": {"app": "db"}}, "spec": {"containers": []}}
+    made = Cluster(
+        deployment("orders", env=env, envFrom=settings), service("orders"),
+        deployment("shopper", env=[{"name": "URL", "value": "http://orders/list"}]),
+        deployment("reports", "office", env=[{"name": "URL", "value": "http://orders.shop.svc/list"}]),
+        deployment("lookalike", env=[{"name": "URL", "value": "http://orders-archive/list"}]),
+        obj("ConfigMap", "settings", data={"LEVEL": "info"}), service("db"), obj("Namespace", "shop"),
+        obj("StatefulSet", "db", spec={"template": template, "volumeClaimTemplates": claims}),
+        obj("PersistentVolumeClaim", "data-db-0", status={"phase": "Bound", "capacity": {"storage": "5Gi"}}),
+        obj("PersistentVolumeClaim", "never-used", status={"phase": "Pending"}),
+    )  # fmt: skip
+    made.rates = {"orders": 12.0}
+    return made
+
+
+EDIT = {
+    "operation": "patch",
+    "kind": "Service",
+    "name": "orders",
+    "patch": {"spec": {"selector": {"app": "x"}}},
+}
+
+
+def test_dependents_are_found_near_and_far(cluster: Cluster) -> None:
+    found = set(cluster.plan(**EDIT).facts.dependents)
+    assert {"Deployment/shopper", "Deployment/reports"} <= found
+    assert "Deployment/lookalike" not in found
+
+
+def test_a_setting_is_followed_to_the_traffic_behind_it(cluster: Cluster) -> None:
+    facts = cluster.plan(
+        operation="patch", kind="ConfigMap", name="settings", patch={"data": {"LEVEL": "debug"}}
+    ).facts
+    assert {"Deployment/orders", "Service/orders"} <= set(facts.dependents)
+    assert facts.requests_per_second == 12
+
+
+def test_data_on_disk_is_found_through_its_owner(cluster: Cluster) -> None:
+    for body in (
+        {"kind": "PersistentVolumeClaim", "name": "data-db-0"},
+        {"kind": "StatefulSet", "name": "db", "api_version": "apps/v1"},
+        {"kind": "Namespace", "name": "shop", "namespace": None},
+    ):
+        plan = cluster.plan(operation="delete", **body)
+        assert "5Gi" in (plan.facts.stored_data or "")
+        assert "never-used" not in (plan.facts.stored_data or "")
+    empty = cluster.plan(operation="delete", kind="PersistentVolumeClaim", name="never-used")
+    assert empty.facts.stored_data == "none"
+
+
+def test_a_database_is_as_busy_as_what_uses_it(cluster: Cluster) -> None:
+    body = {"operation": "delete", "kind": "PersistentVolumeClaim", "name": "data-db-0"}
+    assert cluster.plan(**body).facts.requests_per_second == 12
+    cluster.objects.append(deployment("worker", env=[{"name": "DB", "value": "db"}]))
+    assert "requests_per_second" in cluster.plan(**body).facts.unknown
+
+
+def test_a_missing_metric_is_unknown_not_zero(cluster: Cluster) -> None:
+    cluster.rates = {}
+    assert "requests_per_second" in cluster.plan(**EDIT).facts.unknown
+
+
+def test_a_list_that_cannot_be_read_is_unknown(cluster: Cluster) -> None:
+    cluster.forbidden = {"Deployment", "PersistentVolumeClaim"}
+    plan = cluster.plan(operation="delete", kind="Namespace", name="shop", namespace=None)
+    assert any("Deployment" in u for u in plan.facts.unknown)
+    assert plan.facts.stored_data is None
+    assert decide(plan.change, plan.facts, Environment.PROD).outcome is Outcome.BLOCK
+
+
+def test_without_permission_to_dry_run_the_result_is_unknown(cluster: Cluster) -> None:
+    cluster.dry_run_status = 403
+    plan = cluster.plan(**EDIT)
+    assert plan.change.after and plan.change.after["spec"]["selector"] == {"app": "x"}
+    assert decide(plan.change, plan.facts, Environment.PROD).outcome is Outcome.ASK_TWO
+
+
+def test_a_change_the_cluster_would_reject_is_refused(cluster: Cluster) -> None:
+    cluster.dry_run_status = 422
+    with pytest.raises(Refused, match="would not accept"):
+        cluster.plan(**EDIT)
+
+
+def test_a_familiar_kind_from_another_group_is_not_trusted(cluster: Cluster) -> None:
+    manifest = {"apiVersion": "example.com/v1", "kind": "Deployment", "metadata": {"name": "x"}}
+    plan = cluster.plan(
+        operation="create", api_version="example.com/v1", kind="Deployment", name="x", manifest=manifest
+    )
+    assert decide(plan.change, plan.facts, Environment.PROD).outcome is Outcome.ASK_TWO
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {**EDIT, "namespace": "office"},
+        {**EDIT, "namespace": None},
+        {"operation": "delete", "kind": "Namespace", "name": "office", "namespace": None},
+        {"operation": "delete", "kind": "Service", "name": "missing"},
+        {"operation": "delete", "kind": "Mystery", "name": "x"},
+        {"operation": "patch", "kind": "Secret", "name": "x", "patch": {}},
+        {
+            "operation": "create", "kind": "ConfigMap", "name": "a",
+            "manifest": {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "b"}},
+        },
+        {
+            "operation": "create", "kind": "ConfigMap", "name": "a",
+            "manifest": {"apiVersion": "v1", "kind": "ConfigMap",
+                         "metadata": {"name": "a", "namespace": "office"}},
+        },
+    ],
+)  # fmt: skip
+def test_proposals_outside_the_target_or_that_do_not_add_up_are_refused(
+    cluster: Cluster, body: dict[str, Any]
+) -> None:
+    with pytest.raises(Refused):
+        cluster.plan(**body)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"facts": {}}, {"environment": "dev"}, {"name": "../../secrets"}, {"name": 'x"} or 1'}, {"patch": None}],
+)
+def test_an_agent_cannot_state_facts_or_smuggle_a_path(cluster: Cluster, extra: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        cluster.plan(**{**EDIT, **extra})
+    assert not cluster.requests
+
+
+def test_only_dry_runs_are_ever_sent(cluster: Cluster) -> None:
+    cluster.plan(**EDIT)
+    cluster.plan(operation="delete", kind="Service", name="orders")
+    writes = [r for r in cluster.requests if r.method != "GET"]
+    assert len(writes) == 1 and writes[0].url.params["dryRun"] == "All"
+
+
+def test_the_plan_remembers_which_version_it_saw(cluster: Cluster) -> None:
+    assert cluster.plan(**EDIT).live_version == "uid-orders/7"
+
+
+def test_a_non_production_target_cannot_cover_the_whole_cluster() -> None:
+    with pytest.raises(ValidationError):
+        Target(environment=Environment.DEV, cluster_wide=True)
+
+
+def test_an_unreachable_cluster_is_an_error_not_an_empty_one() -> None:
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down")
+
+    api = KubeApi(httpx.Client(base_url="https://kube", transport=httpx.MockTransport(down)))
+    with pytest.raises(ApiError, match="cannot reach"):
+        list(api.list("v1", "Pod"))
+
+
+def test_merge_patch_removes_with_null() -> None:
+    assert merge_patch({"a": {"b": 1, "c": 2}}, {"a": {"b": None, "d": 3}}) == {"a": {"c": 2, "d": 3}}

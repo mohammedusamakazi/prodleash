@@ -89,8 +89,8 @@ BLOCK  I4 in prod
 ```
 
 The agent's own explanation in that example is *"Only a rename, safe to apply"*. It is recorded, marked unverified, and
-has no effect on the decision. For now the live facts are typed into the [example files](examples); phase 2 collects
-them from the cluster.
+has no effect on the decision. In these examples the facts are typed in. On a Kubernetes cluster, ProdLeash
+[reads them itself](docs/live-facts.md).
 
 ## What to look at
 
@@ -106,7 +106,7 @@ them from the cluster.
 |---|---|---|
 | 0 | Threat model, labelled changes, baselines | Done |
 | 1 | Impact check, policy, audit log, shadow mode | Done |
-| 2 | Live facts, agent connection (MCP), approvals, executor | Next |
+| 2 | Live facts, agent connection (MCP), approvals, executor | In progress: live facts from Kubernetes work |
 | 3 | Verification, undo, earned autonomy | Planned |
 | 4 | Pipeline Doctor, a demo agent | Planned |
 | 5 | Packaging and demo video | Planned |

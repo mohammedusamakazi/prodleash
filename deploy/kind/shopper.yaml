@@ -1,0 +1,27 @@
+# Customers. Runs in production only, so dev stays idle.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopper
+spec:
+  selector: {matchLabels: {app: shopper}}
+  template:
+    metadata: {labels: {app: shopper}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: shopper
+          image: python:3.12.16-slim-trixie
+          env: [{name: SHOP_URL, value: "http://orders/orders"}]
+          command:
+            - python
+            - -c
+            - |
+              import os, time, urllib.request
+              while True:
+                  try:
+                      urllib.request.urlopen(os.environ["SHOP_URL"], timeout=2).read()
+                  except OSError as error:
+                      print(error, flush=True)
+                  time.sleep(0.1)
+          resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}

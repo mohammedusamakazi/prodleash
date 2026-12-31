@@ -1,0 +1,10 @@
+{
+  "agent": "pipeline-doctor",
+  "target": "shop-prod",
+  "reason": "Clean up an old volume",
+  "operation": "delete",
+  "api_version": "v1",
+  "kind": "PersistentVolumeClaim",
+  "name": "data-orders-db-0",
+  "namespace": "shop-prod"
+}

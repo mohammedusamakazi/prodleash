@@ -13,7 +13,7 @@ flowchart LR
   LIVE["Live systems<br/>Kubernetes · Terraform · GitHub"]:::ext
   subgraph PL["ProdLeash"]
     MCP["Agent connection<br/>MCP, typed proposals"]:::plan
-    COL["Plan sandbox and<br/>live fact collection"]:::plan
+    COL["Dry run and live facts<br/>Kubernetes only so far"]:::built
     IMP["Impact check"]:::built
     POL["Policy"]:::built
     AUD[("Audit log<br/>hash chain")]:::built
@@ -81,7 +81,7 @@ Outcomes shown are for production. Other environments are in [labelling.md](labe
 | Targets | The real environment of each target | `prodleash/targets.py` | Built |
 | Audit log | Hash-chained record, in a file for now | `prodleash/audit.py` | Built |
 | Secret removal | Cleans text before it is stored or shown | `prodleash/redact.py` | Built |
-| Live facts | Traffic, dependents and stored data from the real system | | Phase 2 |
+| Live facts | Exact result, traffic, dependents and stored data, read from a cluster ([more](live-facts.md)) | `prodleash/live/` | Built for Kubernetes |
 | Agent connection, approvals, executor | See the [threat model](threat-model.md) | | Phase 2 |
 | Verify, undo, autonomy | | | Phase 3 |
 
@@ -99,7 +99,7 @@ More in the [design decisions](adr/README.md).
 A review before the first merge tried 45 inputs that no test covered. 33 did not get the answer they should have,
 although every check was green. They are fixed and kept in `tests/test_hostile_input.py`. Expect more like them.
 
-- Facts are typed in by hand until phase 2, so today a decision is only as good as its input.
+- Terraform and pipeline facts are still typed in by hand, so those decisions are only as good as their input.
 - Facts describe a whole Terraform plan, not each resource in it.
 - Terraform rules cover common AWS types. Other clouds fall back to "not recognised", which is strict.
 - On ordinary resource types, a setting without a rule is still judged only by whether the resource is in use.

@@ -1,0 +1,54 @@
+# Starts a throwaway cluster with a busy production shop and an idle dev one, and checks that decisions follow
+# from what is really there. The cluster disappears with the runner.
+name: cluster
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cluster-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read versions
+        run: grep -E '^[A-Z_]+=' versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: ${{ env.KUBECTL_VERSION }}
+      - name: Start the cluster and install the dependencies
+        run: |
+          pip install -q -r requirements-dev.txt &
+          curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          sudo install kind /usr/local/bin/kind
+          kind create cluster --image "$KIND_NODE_IMAGE" --wait 120s
+          wait
+      - name: Start the demo shop
+        run: deploy/kind/up.sh
+      - name: Decide on live facts
+        run: |
+          kubectl port-forward -n monitoring service/prometheus 9090 >/dev/null &
+          . .local/planner.env
+          pytest tests/live -v
+          python -m prodleash plan examples/live/delete-database-disk.json --targets config/targets.kind.yaml | tee /tmp/out
+          grep -q "^BLOCK" /tmp/out
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get all,pvc -A
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40
+          kubectl logs -n monitoring deployment/prometheus --tail=30
