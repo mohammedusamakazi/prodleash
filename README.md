@@ -4,8 +4,9 @@
 ProdLeash is the safety gateway between the two: an agent can propose any change, and code works out what it
 would really do before anything happens.
 
-> **Status: early development.** The decision engine works today, in shadow mode: it decides, explains and
-> records, and changes nothing. Agent connection, approvals and execution come next. See the [roadmap](#roadmap).
+> **Status: early development.** For Kubernetes the whole path works: real facts, a decision,
+> [approval and execution](docs/approvals.md). Terraform and pipeline changes are decided on in shadow mode: recorded,
+> never executed. See the [roadmap](#roadmap).
 
 ## The problem
 
@@ -44,7 +45,7 @@ flowchart LR
 2. **Unknown never means safe.** A resource, setting or script the rules do not recognise is treated strictly.
 3. **Code decides.** The same input gives the same answer, and an agent cannot talk its way through.
 4. **Everything is on the record.** Past entries in the audit log cannot be quietly edited.
-5. **The agent never holds the keys** *(phase 2)*. Only a separate executor can write.
+5. **The agent never holds the keys.** Only a separate executor can write, and it decides again before it does.
 
 ## What it is worth to a business
 
@@ -106,7 +107,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 |---|---|---|
 | 0 | Threat model, labelled changes, baselines | Done |
 | 1 | Impact check, policy, audit log, shadow mode | Done |
-| 2 | Live facts, agent connection (MCP), approvals, executor | In progress: live facts from Kubernetes work |
+| 2 | Live facts, agent connection (MCP), approvals, executor | In progress: all but the MCP connection, for Kubernetes |
 | 3 | Verification, undo, earned autonomy | Planned |
 | 4 | Pipeline Doctor, a demo agent | Planned |
 | 5 | Packaging and demo video | Planned |

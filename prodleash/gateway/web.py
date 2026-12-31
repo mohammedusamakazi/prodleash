@@ -57,6 +57,8 @@ def create_app(gateway: Gateway, sessions: Sessions, secure_cookie: bool = True)
             raise HTTPException(401, "unknown agent")
         return name
 
+    known_agent = Depends(agent)
+
     @app.get("/health")
     def health() -> dict[str, bool]:
         with gateway.store.transaction() as db:
@@ -64,7 +66,7 @@ def create_app(gateway: Gateway, sessions: Sessions, secure_cookie: bool = True)
         return {"ok": True}
 
     @app.post("/api/changes")
-    def propose(name: Annotated[str, Depends(agent)], body: Annotated[dict[str, Any], Body()]) -> Response:
+    def propose(body: Annotated[dict[str, Any], Body()], name: str = known_agent) -> Response:
         try:
             return JSONResponse(_for_agent(gateway.propose(name, body)), 201)
         except ValidationError as error:
@@ -76,7 +78,7 @@ def create_app(gateway: Gateway, sessions: Sessions, secure_cookie: bool = True)
             return JSONResponse({"error": f"the cluster could not be read: {error}"}, 503)
 
     @app.get("/api/changes/{change_id}")
-    def status(change_id: int, name: Annotated[str, Depends(agent)]) -> dict[str, Any]:
+    def status(change_id: int, name: str = known_agent) -> dict[str, Any]:
         row = _one(change_id)
         if row is None or row["agent"] != name:
             raise HTTPException(404, "no such change")
