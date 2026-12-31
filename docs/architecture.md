@@ -28,6 +28,7 @@ flowchart LR
   POL --> AUD
   EXE --> VER
   COL -. "read" .-> LIVE
+  style PL fill:#FFFFFF,stroke:#0E7C6B,color:#121A2B
 ```
 Green is built. Dashed is planned.
 
