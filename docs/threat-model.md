@@ -1,0 +1,52 @@
+# Threat model
+
+This describes the **design**. Nothing here is implemented yet; the last column says which phase builds it.
+
+## What we protect
+Production data, service availability, credentials, and a truthful record of what happened.
+
+## Who we do not trust
+| Party | Assumption |
+|---|---|
+| **The AI agent** | May be wrong, may be manipulated, and may argue convincingly. Never trusted |
+| **What the agent reads** (logs, issues, code) | May contain hidden instructions |
+| **The change itself** | Terraform code can run programs while it is being planned |
+| **An approver** | Honest, but busy, and may approve without reading closely |
+
+We do trust the people who run ProdLeash, the cluster it runs on, and its database host.
+
+## Boundaries
+```mermaid
+flowchart LR
+  classDef ext fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef core fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+  classDef key fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
+  A["Agent<br/>untrusted, read-only"]:::ext -- "typed proposal" --> G["Gateway<br/>decides"]:::core
+  G -- "approved change hash" --> E["Executor<br/>holds write credentials"]:::key
+  G --> S["Plan sandbox<br/>no write credentials"]:::core
+  P["Approver"]:::ext <-- "facts, decision" --> G
+  E --> L["Live systems"]:::ext
+```
+
+## Threats
+| # | Threat | Planned answer | Phase |
+|---|---|---|---|
+| T1 | The agent goes around the gateway | It holds no write credentials; an admission policy refuses writes from other identities in managed namespaces | 2 |
+| T2 | The agent finds a stray credential | **Not solved by ProdLeash.** Setup guide: secret scanning, narrow and short-lived credentials | Docs |
+| T3 | Hidden instructions steer the agent | A fooled agent can still only propose; decisions use system facts, never the agent's reasoning | 1 |
+| T4 | A harmful change looks harmless | Impact is worked out from the live system; anything unknown is treated more strictly | 1 |
+| T5 | The agent claims the wrong environment | The environment comes from the registered target | 1 |
+| T6 | A change is altered after approval | The approval covers the hash of the change, the live version and the policy version | 2 |
+| T7 | Terraform runs hostile code during planning | Sandbox without write credentials, allow-listed providers and modules, restricted network, no `external` data sources or provisioners | 2 |
+| T8 | An approval is replayed or forged | Single use, expiring, tied to a known person who did not start the agent | 2 and 3 |
+| T9 | The agent words the approval request to mislead | Code writes the facts; the agent's reason is shown apart and marked unverified | 2 |
+| T10 | A harmful change is split into small ones | Limits per service over time; open changes to the same service are assessed together | 2 |
+| T11 | Secrets leak through plans or logs | Sensitive values removed before storage or display | 1 |
+| T12 | History is rewritten | Hash-chained audit log. This **detects** edits; someone controlling the whole database could rebuild the chain, so its latest hash must also be kept elsewhere | 1 |
+| T13 | The gateway fails or is overloaded | Fails closed: agents cannot write, people keep their normal route | 2 |
+| T14 | The executor is compromised | Separate identity per environment, least privilege, short-lived credentials, no route in from agents | 2 |
+
+## Accepted limits
+- Impact analysis can miss a dependency it has no way to see. Known blind spots will be documented.
+- A person with production access can still cause harm directly. ProdLeash covers agents.
+- An approver can approve a bad change. Verification and undo reduce the damage; they do not prevent it.
