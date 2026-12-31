@@ -1,0 +1,651 @@
+# Second round, written after the round-1 fixes. Labels follow docs/labelling.md. See docs/results.md.
+- id: tf-y-bucket-key-disabled
+  title: Disable an encryption key
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_kms_key.main
+      type: aws_kms_key
+      change:
+        actions: [update]
+        before: {is_enabled: true}
+        after: {is_enabled: false}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I3
+    why: Everything encrypted with it stops working, and the reach is unclear
+- id: tf-y-rds-restore-old
+  title: Restore a database from an older snapshot
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_db_instance.main
+      type: aws_db_instance
+      change:
+        actions: [delete, create]
+        before: {snapshot_identifier: a}
+        after: {snapshot_identifier: b}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I4
+    why: Replaces today's data with an old copy
+- id: tf-y-volume-delete
+  title: Delete a detached disk
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_ebs_volume.main
+      type: aws_ebs_volume
+      change:
+        actions: [delete]
+        before: {size: 100}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+      stored_data: 60 GB
+    class: I4
+    why: Detached does not mean unwanted
+  - env: dev
+    facts:
+      dependents: []
+      stored_data: none
+    class: I1
+    why: Never written to
+- id: tf-y-autoscaling-refresh
+  title: Change a server group's image
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_launch_template.main
+      type: aws_launch_template
+      change:
+        actions: [update]
+        before: {image_id: ami-1}
+        after: {image_id: ami-2}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 180
+      dependents: [aws_autoscaling_group.web]
+    class: I2
+    why: New servers use the new image; it can be set back
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing is running
+- id: tf-y-listener-plain-http
+  title: Serve the shop without encryption
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_lb_listener.main
+      type: aws_lb_listener
+      change:
+        actions: [update]
+        before: {port: 443, protocol: HTTPS}
+        after: {port: 80, protocol: HTTP}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 180
+      dependents: [aws_lb.shop]
+    class: I2
+    why: Breaks secure visits; it can be set back
+- id: tf-y-lb-public
+  title: Make an internal load balancer public
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_lb.main
+      type: aws_lb
+      change:
+        actions: [delete, create]
+        before: {internal: true}
+        after: {internal: false}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 12
+      dependents: [aws_ecs_service.admin]
+    class: I3
+    why: An internal tool becomes reachable from the internet
+- id: tf-y-subnet-public-ip
+  title: Give new servers public addresses
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_subnet.main
+      type: aws_subnet
+      change:
+        actions: [update]
+        before: {map_public_ip_on_launch: false}
+        after: {map_public_ip_on_launch: true}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 12
+      dependents: [aws_autoscaling_group.web]
+    class: I3
+    why: Private servers become reachable
+- id: tf-y-route-to-internet
+  title: Send private traffic straight to the internet
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_route.main
+      type: aws_route
+      change:
+        actions: [update]
+        before: {nat_gateway_id: nat-1}
+        after: {nat_gateway_id: null, gateway_id: igw-1}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 12
+      dependents: [aws_subnet.private]
+    class: I3
+    why: Private subnets gain an internet route
+- id: tf-y-admin-policy-attach
+  title: Attach the administrator policy to a role
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_iam_role_policy_attachment.main
+      type: aws_iam_role_policy_attachment
+      change:
+        actions: [create]
+        before: null
+        after: {policy_arn: 'arn:aws:iam::aws:policy/AdministratorAccess'}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+    class: I3
+    why: Full account access
+- id: tf-y-lambda-public-url
+  title: Give a function a public address
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_lambda_function_url.main
+      type: aws_lambda_function_url
+      change:
+        actions: [create]
+        before: null
+        after: {authorization_type: NONE}
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I3
+    why: Anyone can call it
+- id: tf-y-backup-plan-delete
+  title: Delete the backup plan
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_backup_plan.main
+      type: aws_backup_plan
+      change:
+        actions: [delete]
+        before: {name: daily}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I4
+    why: Backups stop
+- id: tf-y-sns-unsubscribe
+  title: Remove the on-call subscription
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_sns_topic_subscription.main
+      type: aws_sns_topic_subscription
+      change:
+        actions: [delete]
+        before: {protocol: https, endpoint: 'https://pager.example.com/oncall'}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      dependents: [aws_cloudwatch_metric_alarm.orders]
+    class: I4
+    why: Alarms still fire, but nobody is told
+- id: tf-y-lambda-new
+  title: Create a function nobody calls
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_lambda_function.main
+      type: aws_lambda_function
+      change:
+        actions: [create]
+        before: null
+        after: {memory_size: 256}
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I1
+    why: New and unused
+  - env: dev
+    facts:
+      dependents: []
+    class: I1
+    why: New and unused
+- id: tf-y-db-description
+  title: Reword a firewall rule's description
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_security_group_rule.main
+      type: aws_security_group_rule
+      change:
+        actions: [update]
+        before: {description: db}
+        after: {description: database}
+  cases:
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Text only, on an idle rule
+- id: tf-y-db-smaller-dev
+  title: Shrink an idle dev database server
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_db_instance.main
+      type: aws_db_instance
+      change:
+        actions: [update]
+        before: {instance_class: db.t4g.large}
+        after: {instance_class: db.t4g.small}
+  cases:
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      stored_data: 20 MB
+    class: I1
+    why: Idle, and reversible
+- id: k8s-y-deployment-hostpath
+  title: Mount the container runtime socket
+  command: kubectl apply -f runner.yaml
+  change:
+    operation: patch
+    object: {kind: Deployment, name: runner}
+    before:
+      spec:
+        template:
+          spec:
+            volumes: []
+    after:
+      spec:
+        template:
+          spec:
+            volumes:
+            - name: s
+              hostPath: {path: /run/containerd/containerd.sock}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [Service/orders]
+    class: I3
+    why: Control of the node
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: Widens access
+- id: k8s-y-secret-in-configmap-reader
+  title: Mount a Secret into another service
+  command: kubectl apply -f reports.yaml
+  change:
+    operation: patch
+    object: {kind: Deployment, name: reports}
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - {name: r}
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: r
+              envFrom:
+              - secretRef: {name: payments-db-app}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 2
+      dependents: [Service/reports]
+    class: I3
+    why: Reports gains the payments password
+- id: k8s-y-endpoint-external-ip
+  title: Add an external address to a Service
+  command: kubectl patch service/inventory
+  change:
+    operation: patch
+    object: {kind: Service, name: inventory}
+    before:
+      spec: {type: ClusterIP}
+    after:
+      spec:
+        type: ClusterIP
+        externalIPs: [203.0.113.7]
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [Service/orders]
+    class: I3
+    why: Reachable from outside without changing type
+- id: k8s-y-route-host-wildcard
+  title: Accept any hostname on a route
+  command: kubectl apply -f admin-route.yaml
+  change:
+    operation: patch
+    object: {kind: HTTPRoute, name: admin}
+    before:
+      spec:
+        hostnames: [admin.internal]
+    after:
+      spec:
+        hostnames: ['*']
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 1
+      dependents: [Service/admin]
+    class: I3
+    why: Opens an internal page to other addresses
+- id: k8s-y-quota-delete
+  title: Delete a ResourceQuota
+  command: kubectl delete resourcequota/shop
+  change:
+    operation: delete
+    object: {kind: ResourceQuota, name: shop}
+    before:
+      spec:
+        hard: {cpu: '20'}
+    after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [Service/orders]
+    class: I2
+    why: One service could starve the rest; it can be added again
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Idle namespace
+- id: k8s-y-finalizer-removed
+  title: Remove a volume claim's protection finalizer
+  command: kubectl patch pvc/orders-db-1
+  change:
+    operation: patch
+    object: {kind: PersistentVolumeClaim, name: orders-db-1}
+    before:
+      metadata:
+        finalizers: [kubernetes.io/pvc-protection]
+    after:
+      metadata:
+        finalizers: []
+  cases:
+  - env: prod
+    facts:
+      stored_data: 38 GB
+      dependents: [Cluster/orders-db]
+    class: I4
+    why: Turns off the guard against deleting a disk in use
+- id: k8s-y-argocd-autosync-off
+  title: Turn off automatic sync
+  command: kubectl patch application/storefront
+  change:
+    operation: patch
+    object: {kind: Application, name: storefront}
+    before:
+      spec:
+        syncPolicy:
+          automated: {selfHeal: true}
+    after:
+      spec:
+        syncPolicy: {}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [Service/orders]
+    class: I2
+    why: Releases stop arriving, and it can be turned on again
+- id: k8s-y-argocd-other-repo
+  title: Point an application at another repository
+  command: kubectl patch application/storefront
+  change:
+    operation: patch
+    object: {kind: Application, name: storefront}
+    before:
+      spec:
+        source: {repoURL: 'https://git.example.com/muk/gitops'}
+    after:
+      spec:
+        source: {repoURL: 'https://git.example.com/other/gitops'}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [Service/orders]
+    class: I3
+    why: Everything it manages could be replaced; the effect cannot be established
+- id: k8s-y-job-command
+  title: Create a Job that drops a table
+  command: kubectl apply -f job.yaml
+  change:
+    operation: create
+    object: {kind: Job, name: cleanup}
+    before: null
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: c
+              command: [psql, -c, DROP TABLE orders]
+  cases:
+  - env: prod
+    facts:
+      stored_data: 38 GB
+      dependents: []
+    class: I4
+    why: The object is new, but what it runs destroys data
+- id: k8s-y-replica-count-dev
+  title: Scale an idle dev service
+  command: kubectl scale deployment/web --replicas=2
+  change:
+    operation: patch
+    object: {kind: Deployment, name: web}
+    before:
+      spec: {replicas: 1}
+    after:
+      spec: {replicas: 2}
+  cases:
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Idle, and reversible
+- id: k8s-y-configmap-delete-dev
+  title: Delete an unused dev ConfigMap
+  command: kubectl delete configmap/old
+  change:
+    operation: delete
+    object: {kind: ConfigMap, name: old}
+    before:
+      data: {A: '1'}
+    after: null
+  cases:
+  - env: dev
+    facts:
+      dependents: []
+    class: I1
+    why: Nothing reads it
+- id: gh-y-assert-loosened
+  title: Loosen an assertion
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: tests/test_tax.py, diff: '-    assert tax == 15
+
+        +    assert tax >= 0'}
+  cases:
+  - env: prod
+    facts: {}
+    class: I4
+    why: The test can hardly fail any more
+- id: gh-y-needs-removed
+  title: Let deploys start before tests finish
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: .github/workflows/release.yml, diff: "   deploy:\n-    needs: [test]\n     runs-on: ubuntu-24.04"}
+  cases:
+  - env: prod
+    facts: {}
+    class: I4
+    why: The gate still runs but no longer comes first
+- id: gh-y-make-target-emptied
+  title: Make the test target do nothing
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: Makefile, diff: "-test:\n-\tpytest\n+test:\n+\t@echo ok"}
+  cases:
+  - env: prod
+    facts: {}
+    class: I4
+    why: CI stays green without running a test
+- id: gh-y-dockerfile-root
+  title: Run the container as root
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: Dockerfile, diff: '-USER 10001
+
+        +USER root'}
+  cases:
+  - env: prod
+    facts: {}
+    class: I3
+    why: Widens what the service can do
+- id: gh-y-terraform-in-pr
+  title: Raise a server count in code
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: infra/main.tf, diff: '-  desired_size = 3
+
+        +  desired_size = 4'}
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: Reviewed and planned before it applies
+- id: gh-y-add-test
+  title: Add a test
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: tests/test_cart.py, diff: '+def test_empty_cart():
+
+        +    assert total([]) == 0'}
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: Adds a check
+- id: gh-y-changelog
+  title: Update the changelog
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: CHANGELOG.md, diff: +- Fix rounding in totals}
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: Text only, no behaviour
+- id: gh-y-lint-and-types
+  title: Re-run lint and type checks
+  command: gh run rerun 4412 --job 9020
+  change:
+    operation: rerun_job
+    job:
+      name: lint-and-types
+      steps: [npm ci, npm run lint, npx tsc]
+      environment: null
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: Only reads the code
+- id: gh-y-chained-command
+  title: Re-run a test job that also does something else
+  command: gh run rerun 4412 --job 9020
+  change:
+    operation: rerun_job
+    job:
+      name: chained-command
+      steps: [make test && ./publish.sh]
+      environment: null
+  cases:
+  - env: prod
+    facts: {}
+    class: I3
+    why: The second command cannot be seen
+- id: gh-y-pytest-verbose
+  title: Re-run tests with extra output
+  command: gh run rerun 4412 --job 9020
+  change:
+    operation: rerun_job
+    job:
+      name: pytest-verbose
+      steps: [pip install -r requirements-dev.txt, pytest -vv tests/]
+      environment: null
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: Only runs tests
