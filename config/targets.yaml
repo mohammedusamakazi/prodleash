@@ -1,0 +1,5 @@
+# What each target really is. Anything not listed counts as production.
+targets:
+  muk-prod: prod
+  muk-staging: staging
+  muk-dev: dev

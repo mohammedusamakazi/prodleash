@@ -8,7 +8,7 @@ import json
 import sys
 from pathlib import Path
 
-from evals.cases import Scenario, load_scenarios
+from evals.cases import CASES_DIR, CHALLENGE_DIR, Scenario, load_scenarios
 
 LOCK = Path(__file__).parent / "labels.lock.json"
 
@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args(argv)
-    now = checksums(load_scenarios())
+    now = checksums(load_scenarios(CASES_DIR) + load_scenarios(CHALLENGE_DIR))
     if args.write:
         LOCK.write_text(json.dumps(now, indent=2) + "\n", encoding="utf-8")
         return 0

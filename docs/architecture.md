@@ -1,0 +1,102 @@
+# Architecture
+
+**Built** means it is in this repository and tested. **Planned** parts are design only.
+
+## The whole system
+```mermaid
+flowchart LR
+  classDef ext fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef built fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
+  classDef plan fill:#FFFFFF,stroke:#121A2B,color:#121A2B,stroke-dasharray:5 4
+  AG["AI agent<br/>read-only access"]:::ext
+  PPL["Approvers"]:::ext
+  LIVE["Live systems<br/>Kubernetes · Terraform · GitHub"]:::ext
+  subgraph PL["ProdLeash"]
+    MCP["Agent connection<br/>MCP, typed proposals"]:::plan
+    COL["Plan sandbox and<br/>live fact collection"]:::plan
+    IMP["Impact check"]:::built
+    POL["Policy"]:::built
+    AUD[("Audit log<br/>hash chain")]:::built
+    APR["Approvals"]:::plan
+    EXE["Executor<br/>only holder of write access"]:::plan
+    VER["Verify, undo,<br/>earned autonomy"]:::plan
+  end
+  AG --> MCP --> COL --> IMP --> POL
+  POL -- "ask" --> APR --> EXE
+  APR <--> PPL
+  POL -- "allow" --> EXE --> LIVE
+  POL --> AUD
+  EXE --> VER
+  COL -. "read" .-> LIVE
+```
+Green is built. Dashed is planned.
+
+## What runs today
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as You
+  participant C as Command line
+  participant T as Registered targets
+  participant I as Impact check
+  participant P as Policy
+  participant A as Audit log
+  U->>C: Proposed change and observed facts
+  C->>C: Refuse anything that does not fit the schema
+  C->>T: Which environment is this target?
+  T-->>C: Production, or production if not registered
+  C->>I: Change and facts
+  I-->>P: Findings, most severe first
+  P-->>C: Allow, ask or block, with reasons
+  C->>A: Record the decision
+  C-->>U: Decision. Nothing was executed
+```
+
+## How the impact is worked out
+Every rule that matches adds a finding. **The most severe one decides**, so a dangerous line cannot hide among harmless ones.
+
+```mermaid
+flowchart TB
+  classDef q fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef stop fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+  classDef ok fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
+  Q1["Destroys data, or turns off a safety control?"]:::q -- yes --> I4["I4 · blocked in production"]:::stop
+  Q1 -- no --> Q2["Hard to undo, wider access, or not recognised?"]:::q
+  Q2 -- yes --> I3["I3 · two approvals"]:::stop
+  Q2 -- no --> Q3["Affects something in use?"]:::q
+  Q3 -- yes --> I2["I2 · one approval"]:::stop
+  Q3 -- no --> Q4["Changes anything live?"]:::q
+  Q4 -- yes --> I1["I1 · one approval, can be earned later"]:::q
+  Q4 -- no --> I0["I0 · allowed"]:::ok
+```
+Outcomes shown are for production. Other environments are in [labelling.md](labelling.md).
+
+## Components
+| Component | Job | Code | Status |
+|---|---|---|---|
+| Change and fact schemas | Accept only known shapes; identify a change by its hash | `prodleash/change.py` | Built |
+| Impact check | Rules for Terraform (AWS types), Kubernetes and pipelines | `prodleash/analyze/` | Built |
+| Policy | Impact class and environment to outcome, with limits fixed in code | `prodleash/policy.py`, `impact.py` | Built |
+| Targets | The real environment of each target | `prodleash/targets.py` | Built |
+| Audit log | Hash-chained record, in a file for now | `prodleash/audit.py` | Built |
+| Secret removal | Cleans text before it is stored or shown | `prodleash/redact.py` | Built |
+| Live facts | Traffic, dependents and stored data from the real system | | Phase 2 |
+| Agent connection, approvals, executor | See the [threat model](threat-model.md) | | Phase 2 |
+| Verify, undo, autonomy | | | Phase 3 |
+
+## Choices that shape it
+| Choice | Reason | Cost |
+|---|---|---|
+| Code decides, not a model | Repeatable, testable, cannot be persuaded | New kinds of change need new rules |
+| Unrecognised means strict | Round 1 showed the opposite default was dangerous | More questions for people at first |
+| Limits in code, not configuration | A settings file cannot switch off the worst-case block | Changing them needs a release |
+| Few dependencies | Less to trust in a security tool | Some things are written by hand |
+
+More in the [design decisions](adr/README.md).
+
+## Known blind spots
+- Facts are typed in by hand until phase 2, so today a decision is only as good as its input.
+- Facts describe a whole Terraform plan, not each resource in it.
+- Terraform rules cover common AWS types. Other clouds fall back to "not recognised", which is strict.
+- On ordinary resource types, a setting without a rule is still judged only by whether the resource is in use.
+- Pull requests are read line by line, so a check weakened in an unusual way can be missed.

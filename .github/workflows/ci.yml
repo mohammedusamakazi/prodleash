@@ -1,4 +1,4 @@
-# Lint, type-check, test, and confirm that the published baseline results are current.
+# Lint, type-check, test, and check the release gates and published results.
 name: ci
 
 on:
@@ -34,5 +34,7 @@ jobs:
         run: python -m evals.lock
       - name: Unit tests
         run: make test
-      - name: Baseline results are current
+      - name: Release gates, and published results are current
         run: make evals
+      - name: The demo from the README
+        run: make demo

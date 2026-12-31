@@ -14,6 +14,7 @@ from prodleash.change import Change, Facts, Strict
 from prodleash.impact import Environment, Impact, Outcome, is_dangerous, required_outcome
 
 CASES_DIR = Path(__file__).parent / "cases"
+CHALLENGE_DIR = Path(__file__).parent / "challenge"
 HOLDOUT_PERCENT = 30  # of scenarios, on average; docs/results.md shows the actual size
 
 

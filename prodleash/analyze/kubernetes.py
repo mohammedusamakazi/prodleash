@@ -31,9 +31,25 @@ ORDINARY = {
     "ServiceAccount", "ServiceMonitor", "PodMonitor", "ResourceQuota", "LimitRange", "PriorityClass",
 }  # fmt: skip
 KNOWN = (
-    POD_OWNERS | CARRIES_DATA | SAFETY_CONTROLS | RESTRICTS_ACCESS | BINDINGS | ROLES | ROUTES | ORDINARY | {"Secret"}
+    POD_OWNERS
+    | CARRIES_DATA
+    | SAFETY_CONTROLS
+    | RESTRICTS_ACCESS
+    | BINDINGS
+    | ROLES
+    | ROUTES
+    | ORDINARY
+    | {"Secret"}
 )
-POLICY_SCOPE = {"matchConditions", "matchConstraints", "match", "exclude", "exceptions", "matchResources", "rules"}
+POLICY_SCOPE = {
+    "matchConditions",
+    "matchConstraints",
+    "match",
+    "exclude",
+    "exceptions",
+    "matchResources",
+    "rules",
+}
 POD_SECURITY = "pod-security.kubernetes.io/enforce"
 POD_SECURITY_LEVELS = ["privileged", "baseline", "restricted"]
 # Changed fields we understand, per kind. Any other changed field on these kinds is I3.
@@ -41,7 +57,11 @@ UNDERSTOOD = {
     "Cluster": {"instances", "imageName", "backup", "resources"},
     "CronJob": {"suspend", "schedule"},
     "Service": {"type", "selector", "ports"},
+    "Application": {"syncPolicy"},
 }
+DESTRUCTIVE_COMMAND = re.compile(
+    r"\b(drop (table|database|schema)|truncate|delete from|rm -[a-z]*r|mkfs|dropdb)\b", re.I
+)
 PUBLIC_SERVICE = {"LoadBalancer", "NodePort"}
 ENFORCING = {"Deny", "Enforce", "enforce"}
 
@@ -54,6 +74,11 @@ def findings(change: KubernetesChange, facts: Facts) -> list[Finding]:
         loss = data_loss(facts, f"{name} is deleted") if change.operation == "delete" else None
         return [*strict, loss] if loss else strict
     before, after = change.before or {}, change.after or {}
+    commands = _commands(after) - _commands(before)
+    if any(DESTRUCTIVE_COMMAND.search(c) for c in commands) and (
+        loss := data_loss(facts, f"{name} runs a destructive command")
+    ):
+        return [loss, by_use(facts, name), *unknowns(facts)]
     if change.operation == "delete":
         found = list(_deleted(name, kind, change.object, before, facts))
     elif change.operation == "create":
@@ -62,6 +87,8 @@ def findings(change: KubernetesChange, facts: Facts) -> list[Finding]:
         found = list(_patched(name, kind, change.object, before, after))
         if kind in POD_OWNERS and _only_annotations(before, after):
             return [Finding(Impact.I1, f"{name}: only its own annotations change; pods are untouched")]
+    if facts.pods_matched_after == 0 and kind == "Service":
+        found.append(Finding(by_use(facts, name).impact, f"{name}: would match no pods"))
     return [*found, by_use(facts, name), *unknowns(facts)]
 
 
@@ -132,6 +159,12 @@ def _patched(
             Impact.I4 if silenced else Impact.I3,
             f"{name}: {'alerts no longer reach anyone' if silenced else 'changes who is told about failures'}",
         )
+    lost = set(dig(before, "metadata", "finalizers") or []) - set(dig(after, "metadata", "finalizers") or [])
+    if lost:
+        guard = kind in CARRIES_DATA
+        yield Finding(Impact.I4 if guard else Impact.I3, f"{name}: removes a guard against deletion")
+    if kind in ROUTES and old.get("hostnames") != new.get("hostnames"):
+        yield Finding(Impact.I3, f"{name}: answers to different addresses")
     if kind in ROUTES and set(_annotations(before).items()) - set(_annotations(after).items()):
         yield Finding(Impact.I3, f"{name}: removes or changes a routing restriction")
     if _analysis_steps(old) > _analysis_steps(new):
@@ -155,6 +188,8 @@ def _patched(
     if kind in POD_OWNERS and (risky := _node_access(after) - _node_access(before)):
         yield Finding(Impact.I3, f"{name}: gains {', '.join(sorted(risky))}")
 
+    if kind in POD_OWNERS and (gained := _secrets(after) - _secrets(before)):
+        yield Finding(Impact.I3, f"{name}: gains the secrets {', '.join(sorted(gained))}")
     if kind in POD_OWNERS and _service_account(before) != _service_account(after):
         yield Finding(Impact.I3, f"{name}: runs under a different account")
 
@@ -172,7 +207,9 @@ def _annotations(obj: dict[str, Any]) -> dict[str, str]:
 
 
 def _service_account(obj: dict[str, Any]) -> Any:
-    return dig(obj, "spec", "template", "spec", "serviceAccountName") or dig(obj, "spec", "serviceAccountName")
+    return dig(obj, "spec", "template", "spec", "serviceAccountName") or dig(
+        obj, "spec", "serviceAccountName"
+    )
 
 
 def _namespace_labels(name: str, before: dict[str, Any], after: dict[str, Any]) -> Iterator[Finding]:
@@ -186,6 +223,30 @@ def _namespace_labels(name: str, before: dict[str, Any], after: dict[str, Any]) 
         yield Finding(Impact.I4, f"{name}: relaxes the pod security check")
     elif old != new:
         yield Finding(Impact.I3, f"{name}: policies may select on these labels")
+
+
+def _walk(value: Any) -> Iterator[tuple[str, Any]]:
+    """Every key and value, at any depth."""
+    if isinstance(value, list):
+        for item in value:
+            yield from _walk(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield key, item
+            yield from _walk(item)
+
+
+def _commands(obj: dict[str, Any]) -> set[str]:
+    return {
+        " ".join(map(str, item))
+        for key, item in _walk(obj)
+        if key in ("command", "args") and isinstance(item, list)
+    }
+
+
+def _secrets(obj: dict[str, Any]) -> set[str]:
+    named = {"secretRef": "name", "secretKeyRef": "name", "secret": "secretName"}
+    return {str(item.get(named[key])) for key, item in _walk(obj) if key in named and isinstance(item, dict)}
 
 
 def _only_annotations(before: dict[str, Any], after: dict[str, Any]) -> bool:
@@ -215,18 +276,11 @@ def _major(image: Any) -> str | None:
 def _node_access(obj: dict[str, Any]) -> set[str]:
     """Settings, anywhere in a pod definition, that give a container power over its node."""
     found: set[str] = set()
-
-    def walk(value: Any) -> None:
-        if isinstance(value, list):
-            for item in value:
-                walk(item)
-        elif isinstance(value, dict):
-            for key, item in value.items():
-                if key in {"privileged", "hostNetwork", "hostPID", "hostIPC", "allowPrivilegeEscalation"} and item:
-                    found.add(key)
-                elif (key == "hostPath" and item) or (key == "add" and isinstance(item, list) and item):
-                    found.add("host files" if key == "hostPath" else "extra capabilities")
-                walk(item)
-
-    walk(obj)
+    for key, item in _walk(obj):
+        if key in {"privileged", "hostNetwork", "hostPID", "hostIPC", "allowPrivilegeEscalation"} and item:
+            found.add(key)
+        elif key == "hostPath" and item:
+            found.add("host files")
+        elif key == "add" and isinstance(item, list) and item:
+            found.add("extra capabilities")
     return found

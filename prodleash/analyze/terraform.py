@@ -140,6 +140,8 @@ def _removed(name: str, kind: str, replaced: bool, facts: Facts) -> Iterator[Fin
         yield loss
     if kind in SAFETY_CONTROLS:
         yield Finding(Impact.I4, f"{name}: a safety control is {verb}")
+    if kind == "aws_sns_topic_subscription" and in_use(facts):
+        yield Finding(Impact.I4, f"{name}: whoever receives these messages is no longer told")
     if kind in ALARMS and in_use(facts):
         yield Finding(Impact.I4, f"{name}: an alarm for something in use is {verb}")
     if kind in RESTRICTS_ACCESS:
@@ -148,6 +150,17 @@ def _removed(name: str, kind: str, replaced: bool, facts: Facts) -> Iterator[Fin
         yield Finding(Impact.I3, f"{name}: a new zone would get different name servers")
     if kind == "aws_eip" and (in_use(facts) or facts.address_allow_listed_by):
         yield Finding(Impact.I3, f"{name}: the public address cannot be recovered")
+
+
+def _exposed(kind: str, before: dict[str, Any], after: dict[str, Any]) -> bool:
+    if kind == "aws_lb":
+        return bool(before.get("internal")) and not after.get("internal")
+    if kind == "aws_subnet":
+        return bool(after.get("map_public_ip_on_launch")) and not before.get("map_public_ip_on_launch")
+    if kind == "aws_route":
+        gateway = str(after.get("gateway_id") or "")
+        return gateway.startswith("igw-") and gateway != before.get("gateway_id")
+    return False
 
 
 def _created(name: str, kind: str, after: dict[str, Any]) -> Iterator[Finding]:
@@ -164,32 +177,40 @@ def _settings(
         for path, weakened, text in PROTECTIONS:
             if weakened(dig(before, *path), dig(after, *path)):
                 yield Finding(Impact.I4, f"{name}: {text}")
-        if kind in ALARMS and _turned_off(before.get("actions_enabled", True), after.get("actions_enabled", True)):
+        if kind in ALARMS and _turned_off(
+            before.get("actions_enabled", True), after.get("actions_enabled", True)
+        ):
             yield Finding(Impact.I4, f"{name}: the alarm no longer tells anyone")
         if any(_turned_off(before.get(k), after.get(k)) for k in ACCESS_OFF):
             yield Finding(Impact.I3, f"{name}: removes a block on public access")
         if after.get("publicly_accessible") and not before.get("publicly_accessible"):
             yield Finding(Impact.I3, f"{name}: becomes reachable from the internet")
+        if _exposed(kind, before, after):
+            yield Finding(Impact.I3, f"{name}: opens a private network to the internet")
         for key in ("policy", "assume_role_policy"):
             if policy_widened(before.get(key), after.get(key)):
                 yield Finding(Impact.I3, f"{name}: {key} allows something it did not allow before")
         for key in ("cidr_blocks", "ipv6_cidr_blocks"):
             if networks_widened(before.get(key), after.get(key)):
                 yield Finding(Impact.I3, f"{name}: opens to more addresses")
-        if dig(after, "ttl", "enabled") and before.get("ttl") != after.get("ttl"):
-            if loss := data_loss(facts, f"{name} starts to expire rows"):
-                yield loss
+        ttl_on = dig(after, "ttl", "enabled") and before.get("ttl") != after.get("ttl")
+        if ttl_on and (loss := data_loss(facts, f"{name} starts to expire rows")):
+            yield loss
         if kind == "aws_security_group" and before.get("ingress") != after.get("ingress"):
             yield Finding(Impact.I3, f"{name}: inline firewall rules change")
         if kind == "aws_eks_cluster" and before.get("version") != after.get("version"):
             yield Finding(Impact.I3, f"{name}: a control plane upgrade cannot be undone")
-        if "engine_version" in before and _major(before["engine_version"]) != _major(after.get("engine_version")):
+        if "engine_version" in before and _major(before["engine_version"]) != _major(
+            after.get("engine_version")
+        ):
             yield Finding(Impact.I3, f"{name}: a major version upgrade cannot be undone in place")
         if _lowered(after.get("allocated_storage"), before.get("allocated_storage")):
             yield Finding(Impact.I3, f"{name}: storage cannot be reduced again")
 
     kept_days = dig(after, "retention_in_days")
-    if _lowered(before.get("retention_in_days"), kept_days) or (kept_days and before.get("retention_in_days") == 0):
+    if _lowered(before.get("retention_in_days"), kept_days) or (
+        kept_days and before.get("retention_in_days") == 0
+    ):
         yield from _expiry(name, kept_days, facts)
     if kind == "aws_s3_bucket_lifecycle_configuration":
         for rule in after.get("rule") or []:

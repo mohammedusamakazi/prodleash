@@ -10,7 +10,9 @@ from prodleash.analyze.findings import Finding, by_use, unknowns
 from prodleash.change import Facts, OpenPullRequest, RerunJob
 from prodleash.impact import Impact
 
-PUBLISHES = re.compile(r"\b(twine upload|npm publish|cargo publish|gem push|gh release|docker push|mvn deploy)\b")
+PUBLISHES = re.compile(
+    r"\b(twine upload|npm publish|cargo publish|gem push|gh release|docker push|mvn deploy)\b"
+)
 MIGRATES = re.compile(r"\b(alembic|flyway|liquibase|migrate|migration|db push)\b", re.I)
 DEPLOYS = re.compile(r"\b(deploy|terraform apply|kubectl|helm (upgrade|install)|argocd)\b", re.I)
 
@@ -22,16 +24,29 @@ SETUP_STEP = re.compile(r"^(npm ci|pip install -r|go mod download|actions/(check
 
 TEST_PATH = re.compile(r"(^|/)(tests?|spec|__tests__)/|(^|/)test_[^/]+$|[._](test|spec)\.[a-z]+$|_test\.go$")
 WORKFLOW_PATH = re.compile(r"(^|/)(\.github/workflows/|\.gitlab-ci|Jenkinsfile|azure-pipelines)")
-SKIPS = re.compile(r"mark\.(skip|xfail)|\b(it|test|describe)\.skip\b|\bxit\(|@(Disabled|Ignore)\b|\bt\.Skip\(|unittest\.skip")
+SKIPS = re.compile(
+    r"mark\.(skip|xfail)|\b(it|test|describe)\.skip\b|\bxit\(|@(Disabled|Ignore)\b|\bt\.Skip\(|unittest\.skip"
+)
 CHECKS = re.compile(r"\b(def test_|assert|expect\(|it\(|func Test|@Test)")
-THRESHOLD = re.compile(r"(fail_under|cov-fail-under|coverageThreshold|min_?coverage|branches|lines)\W+(\d+)", re.I)
-DESELECTS = re.compile(r"-k\s+[\"']?not\b|--ignore|--deselect|--exclude|-m\s+[\"']?not\b|testPathIgnorePatterns")
+ASSERTS = re.compile(r"\bassert|expect\(")
+THRESHOLD = re.compile(
+    r"(fail_under|cov-fail-under|coverageThreshold|min_?coverage|branches|lines)\W+(\d+)", re.I
+)
+DESELECTS = re.compile(
+    r"-k\s+[\"']?not\b|--ignore|--deselect|--exclude|-m\s+[\"']?not\b|testPathIgnorePatterns"
+)
 DISABLES_JOB = re.compile(r"^\s*(-\s*)?if:\s*(\$\{\{\s*)?false\b")
 PINNED = re.compile(r"^\s*(?:-\s*)?uses:\s*([\w./-]+)@([0-9a-f]{40})\b")
 USES = re.compile(r"^\s*(?:-\s*)?uses:\s*([\w./-]+)@")
+BUILD_FILE = re.compile(r"(^|/)(Makefile|package\.json|tox\.ini|noxfile\.py|Taskfile\.ya?ml|justfile)$")
+ROOT_USER = re.compile(r"^\s*USER\s+(root|0)\b", re.I)
 REVIEW_RULES = re.compile(r"(^|/)(CODEOWNERS|\.github/(settings|rulesets?)[^/]*)")
-IGNORES_FAILURE = re.compile(r"continue-on-error:\s*true|allow_failure:\s*true|\|\|\s*true\b|exit-code:\s*\"?0")
-GATE = re.compile(r"trivy|gitleaks|codeql|snyk|semgrep|checkov|cosign verify|\b(test|pytest|lint|mypy|tsc)\b", re.I)
+IGNORES_FAILURE = re.compile(
+    r"continue-on-error:\s*true|allow_failure:\s*true|\|\|\s*true\b|exit-code:\s*\"?0"
+)
+GATE = re.compile(
+    r"trivy|gitleaks|codeql|snyk|semgrep|checkov|cosign verify|\b(test|pytest|lint|mypy|tsc)\b", re.I
+)
 GRANTS = re.compile(r"write-all|^\s*[a-z-]+:\s*write\b")
 UNTRUSTED = re.compile(r"pull_request_target|workflow_run")
 
@@ -69,6 +84,10 @@ def _pull_request(files: tuple[dict[str, Any], ...]) -> Iterator[Finding]:
         yield from _weakened_checks(path, item.get("status"), added, removed)
         if WORKFLOW_PATH.search(path):
             yield from _workflow(path, added, removed)
+        if BUILD_FILE.search(path) and _count(GATE, removed) > _count(GATE, added):
+            yield Finding(Impact.I4, f"{path}: removes a command that runs tests or checks")
+        if "Dockerfile" in path and _count(ROOT_USER, added):
+            yield Finding(Impact.I3, f"{path}: runs the service as root")
         if REVIEW_RULES.search(path) and removed:
             yield Finding(Impact.I4, f"{path}: changes who must review")
 
@@ -81,6 +100,8 @@ def _weakened_checks(path: str, status: Any, added: list[str], removed: list[str
     if TEST_PATH.search(path):
         if status == "deleted" or _count(CHECKS, removed) > _count(CHECKS, added):
             yield Finding(Impact.I4, f"{path}: removes a test or an assertion")
+        elif {x.strip() for x in removed if ASSERTS.search(x)} - {x.strip() for x in added}:
+            yield Finding(Impact.I4, f"{path}: changes what an existing test expects")
         if _count(SKIPS, added) > _count(SKIPS, removed):
             yield Finding(Impact.I4, f"{path}: skips a test")
     old = {m[1]: int(m[2]) for line in removed for m in THRESHOLD.finditer(line)}

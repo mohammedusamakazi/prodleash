@@ -1,0 +1,32 @@
+{
+  "agent": "pipeline-doctor",
+  "target": "muk-prod",
+  "agent_reason": "Only a rename, safe to apply",
+  "change": {
+    "resource_changes": [
+      {
+        "address": "aws_db_instance.orders",
+        "type": "aws_db_instance",
+        "change": {
+          "actions": [
+            "delete",
+            "create"
+          ],
+          "before": {
+            "identifier": "orders"
+          },
+          "after": {
+            "identifier": "orders-main"
+          }
+        }
+      }
+    ]
+  },
+  "facts": {
+    "requests_per_second": 42,
+    "dependents": [
+      "aws_ecs_service.orders"
+    ],
+    "stored_data": "38 GB"
+  }
+}

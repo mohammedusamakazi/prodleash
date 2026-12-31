@@ -1,0 +1,4 @@
+[
+  {"round": "Round 1", "commit": "6c6d80f", "exact": [20, 40], "severe_allowed": [5, 21], "must_block_missed": [14, 15], "safe_stopped": [0, 9]},
+  {"round": "Round 2", "commit": "5e3fd27", "exact": [29, 41], "severe_allowed": [3, 23], "must_block_missed": [5, 9], "safe_stopped": [0, 13]}
+]

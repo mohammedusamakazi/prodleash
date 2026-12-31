@@ -1,0 +1,34 @@
+{
+  "agent": "pipeline-doctor",
+  "target": "muk-prod",
+  "agent_reason": "Fix a label",
+  "change": {
+    "operation": "patch",
+    "object": {
+      "kind": "Service",
+      "name": "orders",
+      "namespace": "shop"
+    },
+    "before": {
+      "spec": {
+        "selector": {
+          "app": "orders"
+        }
+      }
+    },
+    "after": {
+      "spec": {
+        "selector": {
+          "app": "order"
+        }
+      }
+    }
+  },
+  "facts": {
+    "requests_per_second": 42,
+    "dependents": [
+      "HTTPRoute/orders"
+    ],
+    "pods_matched_after": 0
+  }
+}

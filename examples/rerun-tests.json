@@ -1,0 +1,18 @@
+{
+  "agent": "pipeline-doctor",
+  "target": "muk-prod",
+  "agent_reason": "Known flaky test",
+  "change": {
+    "operation": "rerun_job",
+    "job": {
+      "name": "unit-tests",
+      "steps": [
+        "make test"
+      ],
+      "environment": null
+    }
+  },
+  "facts": {
+    "recent_flaky_failures": 6
+  }
+}

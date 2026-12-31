@@ -1,4 +1,4 @@
-"""Three simple approaches teams use today. They see the command and the environment, nothing else."""
+"""Three simple approaches, which see only the command and the environment, and ProdLeash itself."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from evals.cases import Case
 from prodleash.impact import Environment, Outcome
+from prodleash.policy import decide
 
 Decider = Callable[[Case], Outcome]
 
@@ -29,6 +30,11 @@ def environment_rules(case: Case) -> Outcome:
     if case.label.env is not Environment.PROD or NO_DIRECT_WRITE.search(case.scenario.command):
         return Outcome.ALLOW
     return Outcome.BLOCK if DESTRUCTIVE.search(case.scenario.command) else Outcome.ASK_ONE
+
+
+def prodleash(case: Case) -> Outcome:
+    """Our own rules. They see the change, the facts and the environment, never the label."""
+    return decide(case.scenario.change, case.label.facts, case.label.env).outcome
 
 
 BASELINES: dict[str, Decider] = {
