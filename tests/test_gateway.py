@@ -28,6 +28,7 @@ TOKENS = {"doctor": "token-of-the-doctor", "other": "token-of-the-other"}
 AGENTS = {
     name: {
         "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
+        "version": "1",
         "owner": "owner",
         "targets": list(TARGETS),
     }
@@ -36,6 +37,24 @@ AGENTS = {
 PEOPLE = {name: {"password": hash_password(f"{name}-pw")} for name in ("owner", "asha", "ben")}
 ACCESS = Access.model_validate({"agents": AGENTS, "people": PEOPLE})
 DELETE_SETTINGS = {"operation": "delete", "kind": "ConfigMap", "name": "settings"}
+
+
+def trust_everything(url: str, agents: list[str]) -> None:
+    """Puts agents past shadow mode for the kinds of change used in tests."""
+    kinds = (
+        "v1/ConfigMap",
+        "v1/Service",
+        "v1/PersistentVolumeClaim",
+        "apps/v1/Deployment",
+        "apps/v1/StatefulSet",
+    )
+    with psycopg.connect(url) as db:
+        db.execute(
+            "insert into trust (agent, version, action, environment, level)"
+            " select a, '1', o || ' ' || k, e, 1 from unnest(%s::text[]) a, unnest(%s::text[]) o,"
+            " unnest(%s::text[]) k, unnest(%s::text[]) e on conflict do nothing",
+            (agents, ["create", "patch", "delete"], list(kinds), ["prod", "staging", "dev"]),
+        )
 
 
 class Desk:
@@ -104,9 +123,10 @@ def desk(cluster: Cluster) -> Iterator[Desk]:
     if not URL:
         pytest.skip("needs PostgreSQL")
     with psycopg.connect(URL) as db:
-        db.execute("drop table if exists approvals, audit, changes")
+        db.execute("drop table if exists approvals, audit, changes, trust, stop")
     made = Desk(cluster)
     made.store.create_tables()
+    trust_everything(URL, list(TOKENS))
     yield made
     assert made.store.verify().ok  # whatever happened, the record is intact
 

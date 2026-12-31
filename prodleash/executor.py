@@ -13,8 +13,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
+from prodleash.autonomy import BAD, Level, outcome_for
 from prodleash.gateway.service import NEEDED, seal
 from prodleash.gateway.store import Row, Store, expire, record
+from prodleash.gateway.trust import Key, demote, level_of, lock, stopped_by
 from prodleash.impact import Environment, Outcome
 from prodleash.live.api import ApiError, KubeApi
 from prodleash.live.graph import Ref
@@ -136,6 +138,8 @@ class Executor:
             ).fetchall()
             for item in lost:
                 record(db, "unclear", {"change": item["id"], "result": "the executor stopped half-way"})
+            if stopped_by(db):
+                return None
             busy = db.execute(
                 "select 1 from changes where target = %s and status in ('running', 'checking', 'undoing')",
                 (self.target_name,),
@@ -172,7 +176,14 @@ class Executor:
             raise Void("the live object has changed since the decision")
         if plan.environment is Environment.PROD and row["environment"] != Environment.PROD:
             raise Void("the change now reaches production")
-        required = max(decision.outcome, Outcome[row["outcome"]])
+        with self.store.transaction() as db:
+            if stopped_by(db):
+                raise Void("a person has stopped all agent changes")
+            level = level_of(db, Key.of({**row, "environment": plan.environment.value}))
+        if level is Level.SHADOW:
+            raise Void("the agent is no longer trusted with this kind of change")
+        earned = outcome_for(level, decision.impact, plan.environment)
+        required = max(earned, Outcome[row["outcome"]])
         if required is Outcome.BLOCK:
             raise Void("the change is blocked")
         if len(people) < NEEDED[required]:
@@ -189,10 +200,13 @@ class Executor:
 
     def _finish(self, row: Row, status: str, result: str) -> tuple[int, str, str]:
         with self.store.transaction() as db:
+            lock(db, Key.of(row))  # before the audit lock, in the same order as everywhere else
             db.execute(
                 "update changes set status = %s, result = %s where id = %s", (status, result, row["id"])
             )
             record(db, status, {"change": row["id"], "seal": row["seal"], "result": result})
+            if status in BAD:
+                demote(db, row, status)
         return row["id"], status, result
 
 

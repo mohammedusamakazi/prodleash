@@ -47,5 +47,10 @@
   <button name="decision" value="reject">Reject</button>
 </form>
 {% elif c.status == "blocked" %}<p class="stop">Blocked. This cannot be approved here. A person can still do it through the usual route.</p>{% endif %}
+{% if c.wrong %}<p class="stop">Marked as wrong afterwards.</p>
+{% elif c.status in ("done", "verified") %}
+<form method="post" action="/changes/{{ c.id }}/wrong"><input type="hidden" name="form_token" value="{{ form_token }}">
+<button>This turned out to be wrong</button></form>{% endif %}
+{% if c.status == "shadow" %}<p>Only recorded. {{ c.agent }} is not trusted with this kind of change yet. See <a href="/trust">Trust</a>.</p>{% endif %}
 <p class="muted">Seal {{ c.seal[:16] }}. An approval covers this exact change and nothing else. If it makes something worse, it is taken back where possible.</p>
 {% endblock %}

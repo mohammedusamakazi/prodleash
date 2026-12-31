@@ -1,4 +1,7 @@
-"""The whole path on a real cluster: propose, approve, execute with the executor's own account."""
+"""The whole path in production: propose, approve, execute with the executor's own account.
+
+Changes only production, so it can run at the same time as test_undo.py, which changes only dev.
+"""
 
 import hashlib
 import os
@@ -19,7 +22,8 @@ from prodleash.live.api import ApiError, KubeApi
 from prodleash.live.connect import connect
 from prodleash.targets import load_targets
 from tests.live.paths import TARGETS
-from tests.live.test_cluster import DELETE_DATABASE_DISK, kubectl
+from tests.live.test_cluster import DELETE_DATABASE_DISK, SELECTOR_EDIT, kubectl
+from tests.test_gateway import trust_everything
 
 LOCAL = TARGETS.parent.parent / ".local"
 AUTH = {"Authorization": "Bearer agent-token"}
@@ -29,8 +33,9 @@ AUTH = {"Authorization": "Bearer agent-token"}
 def web() -> Any:
     store = Store(os.environ["PRODLEASH_DATABASE_URL"])
     store.create_tables()
+    trust_everything(os.environ["PRODLEASH_DATABASE_URL"], ["doctor"])
     token = hashlib.sha256(b"agent-token").hexdigest()
-    doctor = {"token_sha256": token, "owner": "owner", "targets": ["shop-prod", "shop-dev"]}
+    doctor = {"token_sha256": token, "version": "1", "owner": "owner", "targets": ["shop-prod", "shop-dev"]}
     people = {name: {"password": hash_password("pw")} for name in ("owner", "asha")}
     access = Access.model_validate({"agents": {"doctor": doctor}, "people": people})
     gateway = Gateway(store, access, load_targets(TARGETS), *connect())
@@ -126,9 +131,13 @@ def test_the_dev_executor_has_no_rights_in_production() -> None:
             with_token(account)._send("PATCH", path, json={"data": {"X": "y"}}, headers=headers)
 
 
-def test_the_applications_still_run_under_the_lock() -> None:
-    kubectl("rollout", "restart", "deployment/orders", "-n", "shop-dev")
-    kubectl("rollout", "status", "deployment/orders", "-n", "shop-dev", "--timeout=90s")
+def test_a_wrong_selector_in_production_is_undone(web: Any) -> None:
+    change = propose(web, "shop-prod", **SELECTOR_EDIT)
+    approve(web, change["id"])
+    assert "undone" in execute("shop-prod")
+    assert (
+        kubectl("get", "service/orders", "-n", "shop-prod", "-o", "jsonpath={.spec.selector.app}") == "orders"
+    )
 
 
 def test_the_record_is_intact() -> None:

@@ -14,9 +14,11 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
+from prodleash.autonomy import VERIFIED_NEEDED, Level
 from prodleash.gateway.access import SESSION_SECONDS, Sessions
 from prodleash.gateway.service import NEEDED, Gateway, NotAllowed
 from prodleash.gateway.store import Row, expire
+from prodleash.gateway.trust import Key, overview, set_stopped, stopped_by
 from prodleash.impact import MEANING, Impact, Outcome
 from prodleash.live.api import ApiError
 from prodleash.live.plan import Refused
@@ -107,7 +109,8 @@ def create_app(gateway: Gateway, sessions: Sessions, secure_cookie: bool = True)
             rows = db.execute(
                 "select * from changes order by (status = 'waiting') desc, id desc limit 50"
             ).fetchall()
-        return page(request, "list.html", rows=rows)
+            stopped = stopped_by(db)
+        return page(request, "list.html", rows=rows, stopped=stopped)
 
     @app.post("/login")
     def login(request: Request, name: Annotated[str, Form()], password: Annotated[str, Form()]) -> Response:
@@ -151,14 +154,60 @@ def create_app(gateway: Gateway, sessions: Sessions, secure_cookie: bool = True)
         request: Request, change_id: int, seal: Annotated[str, Form()], form_token: Annotated[str, Form()],
         decision: Annotated[str, Form(pattern="^(approve|reject)$")],
     ) -> Response:  # fmt: skip
-        name = person(request)
-        if name is None or form_token != sessions.form_token(request.cookies.get(COOKIE, "")):
-            raise HTTPException(403, "please sign in again")
+        name = signed(request, form_token)
         try:
             gateway.answer(change_id, name, seal, decision == "approve")
         except NotAllowed as error:
             return show(request, change_id, f"Not recorded: {error}.")
         return RedirectResponse(f"/changes/{change_id}", 303)
+
+    def signed(request: Request, form_token: str) -> str:
+        name = person(request)
+        if name is None or form_token != sessions.form_token(request.cookies.get(COOKIE, "")):
+            raise HTTPException(403, "please sign in again")
+        return name
+
+    @app.post("/changes/{change_id}/wrong")
+    def wrong(request: Request, change_id: int, form_token: Annotated[str, Form()]) -> Response:
+        name = signed(request, form_token)
+        try:
+            gateway.mark_wrong(change_id, name)
+        except NotAllowed as error:
+            return show(request, change_id, f"Not recorded: {error}.")
+        return RedirectResponse(f"/changes/{change_id}", 303)
+
+    @app.get("/trust")
+    def trust(request: Request, problem: str = "") -> Response:
+        if person(request) is None:
+            return page(request, "login.html")
+        with gateway.store.transaction() as db:
+            rows = [{**r, "owner": gateway.owner(r["key"].agent)} for r in overview(db)]
+        code = 409 if problem else 200
+        return page(request, "trust.html", code, rows=rows, needed=VERIFIED_NEEDED, problem=problem)
+
+    @app.post("/trust")
+    def raise_trust(
+        request: Request, agent: Annotated[str, Form()], version: Annotated[str, Form()],
+        action: Annotated[str, Form()], environment: Annotated[str, Form()],
+        seen: Annotated[int, Form(ge=0, le=2)], form_token: Annotated[str, Form()],
+    ) -> Response:  # fmt: skip
+        name = signed(request, form_token)
+        try:
+            gateway.raise_trust(Key(agent, version, action, environment), name, Level(seen))
+        except NotAllowed as error:
+            return trust(request, f"Not changed: {error}.")
+        return RedirectResponse("/trust", 303)
+
+    @app.post("/stop")
+    def stop(
+        request: Request,
+        form_token: Annotated[str, Form()],
+        to: Annotated[str, Form(pattern="^(stop|resume)$")],
+    ) -> Response:
+        name = signed(request, form_token)
+        with gateway.store.transaction() as db:
+            set_stopped(db, name, to == "stop")
+        return RedirectResponse("/", 303)
 
     return app
 

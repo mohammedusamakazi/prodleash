@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Trust{% endblock %}
+{% block main %}
+<h1>What each agent may do</h1>
+<p>Trust is given for one kind of change in one environment. A bad result takes it down a step at once.</p>
+{% if problem %}<p class="stop" role="alert">{{ problem }}</p>{% endif %}
+{% if rows %}
+<div class="scroll"><table>
+<tr><th>Agent</th><th>Kind of change</th><th>Environment</th><th>Now</th><th>Verified</th><th></th></tr>
+{% for r in rows %}
+<tr><td>{{ r.key.agent }} {{ r.key.version }}</td><td>{{ r.key.action }}</td><td>{{ r.key.environment }}</td>
+<td>{{ ["Shadow: only recorded", "Supervised: people approve", "Alone, for low impact"][r.level] }}</td>
+<td>{{ r.verified }}{% if r.level == 1 %} of {{ needed }}{% endif %}</td>
+<td>{% if r.level == 2 %}Highest level
+{% elif r.owner == person %}You run this agent
+{% elif r.level == 0 or r.verified >= needed %}
+<form method="post" action="/trust">
+  <input type="hidden" name="form_token" value="{{ form_token }}">
+  <input type="hidden" name="agent" value="{{ r.key.agent }}"><input type="hidden" name="version" value="{{ r.key.version }}">
+  <input type="hidden" name="action" value="{{ r.key.action }}"><input type="hidden" name="environment" value="{{ r.key.environment }}">
+  <input type="hidden" name="seen" value="{{ r.level | int }}">
+  <button class="small">{{ "Allow with approval" if r.level == 0 else "Let it work alone" }}</button>
+</form>
+{% else %}Not yet{% endif %}</td></tr>
+{% endfor %}
+</table></div>
+{% else %}<p>No agent has proposed a change yet.</p>{% endif %}
+<p class="muted">In production, a change that affects something in use always needs a person, whatever the record.</p>
+{% endblock %}

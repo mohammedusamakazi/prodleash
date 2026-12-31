@@ -1,9 +1,9 @@
-"""Changes that go well or badly on a real cluster."""
+"""Changes that go well or badly on a real cluster. Changes only dev."""
 
 import json
 from typing import Any
 
-from tests.live.test_cluster import SELECTOR_EDIT, kubectl
+from tests.live.test_cluster import kubectl
 from tests.live.test_execution import approve, execute, propose, web
 
 __all__ = ["web"]
@@ -23,6 +23,11 @@ def go(web: Any, where: str, **body: Any) -> str:
     return execute(where)
 
 
+def test_the_applications_still_run_under_the_lock() -> None:
+    kubectl("rollout", "restart", "deployment/orders", "-n", "shop-dev")
+    kubectl("rollout", "status", "deployment/orders", "-n", "shop-dev", "--timeout=90s")
+
+
 def test_a_good_rollout_is_verified(web: Any) -> None:
     env = [{"name": "GREETING", "value": "hello"}]
     assert "verified" in go(web, "shop-dev", **ORDERS, patch=container("shop-dev", env=env))
@@ -34,13 +39,6 @@ def test_a_version_that_does_not_exist_is_undone(web: Any) -> None:
     image = kubectl("get", "deployment/orders", "-n", "shop-dev", "-o",
                     "jsonpath={.spec.template.spec.containers[0].image}")  # fmt: skip
     assert image == "python:3.12.16-slim-trixie"
-
-
-def test_a_wrong_selector_in_production_is_undone(web: Any) -> None:
-    assert "undone" in go(web, "shop-prod", **SELECTOR_EDIT)
-    assert (
-        kubectl("get", "service/orders", "-n", "shop-prod", "-o", "jsonpath={.spec.selector.app}") == "orders"
-    )
 
 
 def test_a_new_deployment_that_never_starts_is_removed(web: Any) -> None:

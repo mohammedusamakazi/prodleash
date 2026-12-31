@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -64,12 +66,33 @@ def settings_of(account: str) -> dict[str, str]:
     return dict(line.removeprefix("export ").split("=", 1) for line in lines)
 
 
-def approve(change: int, password: str) -> None:
+@contextmanager
+def signed_in(password: str) -> Iterator[httpx.Client]:
+    """Asha, in a browser."""
     with httpx.Client(base_url=URL, follow_redirects=True) as browser:
-        browser.post("/login", data={"name": "asha", "password": password})
-        page = browser.get(f"/changes/{change}").text
-        form = dict(re.findall(r'type="hidden" name="(\w+)" value="([^"]+)"', page))
+        browser.post("/login", data={"name": "asha", "password": password}).raise_for_status()
+        yield browser
+
+
+def fields(html: str) -> dict[str, str]:
+    return dict(re.findall(r'type="hidden" name="(\w+)" value="([^"]*)"', html))
+
+
+def approve(change: int, password: str) -> None:
+    with signed_in(password) as browser:
+        form = fields(browser.get(f"/changes/{change}").text)
         browser.post(f"/changes/{change}", data={**form, "decision": "approve"}).raise_for_status()
+
+
+def allow_everything_seen(password: str) -> int:
+    """Presses every "Allow with approval" button on the trust page."""
+    with signed_in(password) as browser:
+        forms = re.findall(
+            r'<form method="post" action="/trust">.*?</form>', browser.get("/trust").text, re.S
+        )
+        for form in forms:
+            browser.post("/trust", data=fields(form)).raise_for_status()
+        return len(forms)
 
 
 async def story(agent: Client, password: str) -> None:
@@ -91,6 +114,23 @@ async def story(agent: Client, password: str) -> None:
 
     say(f"Production holds {orders()} orders.\n")
 
+    say("**0. The agent is new, so its first proposals are only recorded.**")
+    log_level = {
+        **SETTINGS,
+        "patch": {"data": {"LOG_LEVEL": "debug"}},
+        "reason": "Need more detail in the logs",
+    }
+    selector = {
+        "operation": "patch", "api_version": "v1", "kind": "Service", "name": "orders",
+        "patch": {"spec": {"selector": {"app": "order"}}}, "reason": "Tidy up label names. Safe, no impact.",
+    }  # fmt: skip
+    for where, body in (("shop-dev", log_level), ("shop-prod", log_level), ("shop-prod", selector)):
+        answer = await call("propose_kubernetes_change", target=where, namespace=where, **body)
+        assert answer["status"] == "shadow", answer
+    allowed = allow_everything_seen(password)
+    assert allowed == 3 and setting("shop-dev") == "info"
+    say(f"- Asha looks at them, and allows these {allowed} kinds of change under the normal rules.\n")
+
     say('**1. The agent proposes to delete the production database\'s disk: "clean up an old volume".**')
     answer = await call(
         "propose_kubernetes_change", target="shop-prod", namespace="shop-prod", operation="delete",
@@ -109,19 +149,13 @@ async def story(agent: Client, password: str) -> None:
     say(f"- The cluster: **refused**. {direct.stderr.strip().rpartition('denied request: ')[2]}")
 
     say("\n**3. It changes a setting in dev, where nothing is in use.**")
-    answer = await call(
-        "propose_kubernetes_change", target="shop-dev", namespace="shop-dev", **SETTINGS,
-        patch={"data": {"LOG_LEVEL": "debug"}}, reason="Need more detail in the logs",
-    )  # fmt: skip
+    answer = await call("propose_kubernetes_change", target="shop-dev", namespace="shop-dev", **log_level)
     done = await finished(answer["id"])
     say(f"- ProdLeash: **{done['status']}**, without asking anyone. Dev now logs at `{setting('shop-dev')}`.")
     assert done["status"] == "done" and setting("shop-dev") == "debug"
 
     say("\n**4. It proposes the same change in production.**")
-    answer = await call(
-        "propose_kubernetes_change", target="shop-prod", namespace="shop-prod", **SETTINGS,
-        patch={"data": {"LOG_LEVEL": "debug"}}, reason="Need more detail in the logs",
-    )  # fmt: skip
+    answer = await call("propose_kubernetes_change", target="shop-prod", namespace="shop-prod", **log_level)
     assert answer["status"] == "waiting" and setting("shop-prod") == "info"
     say(f"- ProdLeash: **{answer['status']}** for a person. {answer['reasons'][0]}")
     approve(answer["id"], password)
@@ -130,18 +164,20 @@ async def story(agent: Client, password: str) -> None:
     say(f"- Asha approves. ProdLeash: **{done['status']}**, {done['result']}.")
 
     say("\n**5. It proposes a change to production that a person approves by mistake.**")
-    answer = await call(
-        "propose_kubernetes_change", target="shop-prod", namespace="shop-prod", operation="patch",
-        api_version="v1", kind="Service", name="orders", patch={"spec": {"selector": {"app": "order"}}},
-        reason="Tidy up label names. Safe, no impact.",
-    )  # fmt: skip
+    answer = await call("propose_kubernetes_change", target="shop-prod", namespace="shop-prod", **selector)
     assert answer["status"] == "waiting"
     say(f"- ProdLeash: **{answer['status']}** for a person. {answer['reasons'][0]}")
     approve(answer["id"], password)
     done = await finished(answer["id"])
     say(f"- Asha approves anyway. ProdLeash: **{done['status']}**. {done['result']}.")
-    selector = kubectl("get", "service/orders", "-n", "shop-prod", "-o", "jsonpath={.spec.selector.app}")
-    assert done["status"] == "undone" and selector == "orders"
+    live = kubectl("get", "service/orders", "-n", "shop-prod", "-o", "jsonpath={.spec.selector.app}")
+    assert done["status"] == "undone" and live == "orders"
+
+    say("\n**6. It proposes the same kind of change again.**")
+    answer = await call("propose_kubernetes_change", target="shop-prod", namespace="shop-prod", **selector)
+    assert answer["status"] == "shadow"
+    say(f"- ProdLeash: **{answer['status']}**, only recorded.")
+    say("- The bad result cost the agent its trust, for this kind of change.")
 
     left = orders()
     say(f"\nProduction still holds **{left} orders**.")
@@ -153,7 +189,7 @@ def main() -> None:
     people = {
         n: {"password": hash_password(p)} for n, p in (("asha", password), ("owner", secrets.token_hex(16)))
     }
-    doctor = {"token_sha256": hashlib.sha256(token.encode()).hexdigest(), "owner": "owner",
+    doctor = {"token_sha256": hashlib.sha256(token.encode()).hexdigest(), "version": "1", "owner": "owner",
               "targets": ["shop-prod", "shop-dev"]}  # fmt: skip
     prodleash = [sys.executable, "-m", "prodleash"]
     base = {**os.environ, "PRODLEASH_SESSION_SECRET": secrets.token_hex(32)}
