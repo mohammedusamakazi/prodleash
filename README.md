@@ -1,12 +1,35 @@
 <p align="center"><img src="docs/images/hero.svg" alt="ProdLeash: an AI agent proposes a change; ProdLeash checks its real impact, then allows it, asks a person, or blocks it" width="100%"></p>
 
-**Teams want AI agents to fix infrastructure. Nobody wants to be the team whose agent deleted production.**
-ProdLeash is the safety gateway between the two: an agent can propose any change, and code works out what it
-would really do before anything happens.
+# ProdLeash · Let AI agents touch production, without letting go
 
-> **Status: early development.** For Kubernetes the whole path works: real facts, a decision,
-> [approval and execution](docs/approvals.md), with [any MCP agent](docs/connect-an-agent.md). Terraform and pipeline changes are decided on in shadow mode: recorded,
-> never executed. See the [roadmap](#roadmap).
+[![ci](https://github.com/mohammedusamakazi/prodleash/actions/workflows/ci.yml/badge.svg)](https://github.com/mohammedusamakazi/prodleash/actions/workflows/ci.yml)
+[![cluster](https://github.com/mohammedusamakazi/prodleash/actions/workflows/cluster.yml/badge.svg)](https://github.com/mohammedusamakazi/prodleash/actions/workflows/cluster.yml)
+[![security](https://github.com/mohammedusamakazi/prodleash/actions/workflows/security.yml/badge.svg)](https://github.com/mohammedusamakazi/prodleash/actions/workflows/security.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-121A2B.svg)](LICENSE)
+
+**Teams want AI agents to fix infrastructure. Nobody wants to be the team whose agent deleted production.**
+ProdLeash is the safety gateway between the two. An agent can propose any change. Code works out what it would really do,
+then allows it, asks a person, or blocks it. Afterwards it watches, and undoes what made things worse.
+
+> **Status: early development.** On Kubernetes the whole path works. Terraform and pipeline changes are judged and
+> recorded, but never carried out. See the [roadmap](#roadmap).
+
+## The demo
+
+CI runs this on every change, on a [real cluster](.github/workflows/cluster.yml) with a real PostgreSQL holding 1000
+orders. The agent and the approver follow a [script](deploy/kind/demo.py); everything else is the real thing.
+
+| The agent | What happens |
+|---|---|
+| Is new, and makes its first proposals | **Only recorded**, until a person allows each kind of change |
+| Proposes to delete the production database's disk: "clean up an old volume" | **Blocked:** destroys up to 256Mi that nothing can recreate |
+| Finds an administrator token and tries the same thing directly | **Refused by the cluster:** this namespace is managed by ProdLeash |
+| Changes a setting in dev, where nothing is in use | **Done**, without asking anyone |
+| Proposes the same change in production | **Waits for a person:** affects something in use. Approved, then done |
+| Proposes a change that breaks the shop, and a person approves it by mistake | **Undone** within a minute: the service had no ready pods, and is healthy again |
+| Proposes that kind of change again | **Only recorded:** the bad result cost it its trust for this kind of change |
+
+At the end production still holds 1000 orders, and the audit log is intact.
 
 ## The problem
 
@@ -45,7 +68,9 @@ flowchart LR
 2. **Unknown never means safe.** A resource, setting or script the rules do not recognise is treated strictly.
 3. **Code decides.** The same input gives the same answer, and an agent cannot talk its way through.
 4. **Everything is on the record.** Past entries in the audit log cannot be quietly edited.
-5. **The agent never holds the keys.** Only a separate executor can write, and it decides again before it does.
+5. **The agent never holds the keys.** Only a separate executor can write, and it [decides again](docs/approvals.md) first.
+6. **A bad change is taken back.** Health is [checked afterwards](docs/verify-and-undo.md), and what got worse is undone.
+7. **Trust is earned.** Every agent [starts with none](docs/earned-autonomy.md), and one bad result costs it a level.
 
 ## What it is worth to a business
 
@@ -58,23 +83,6 @@ flowchart LR
 
 We have no customer results yet, so we quote no savings. [Problem and value](docs/problem-and-value.md) shows how to
 work out your own before giving an agent any access.
-
-## The demo
-
-CI runs this on every change, on a [real cluster](.github/workflows/cluster.yml) with a real PostgreSQL holding 1000
-orders. The agent and the approver follow a [script](deploy/kind/demo.py); everything else is the real thing.
-
-| The agent | What happens |
-|---|---|
-| Is new, and makes its first proposals | **Only recorded**, until a person allows each kind of change |
-| Proposes to delete the production database's disk: "clean up an old volume" | **Blocked:** destroys up to 256Mi that nothing can recreate |
-| Finds an administrator token and tries the same thing directly | **Refused by the cluster:** this namespace is managed by ProdLeash |
-| Changes a setting in dev, where nothing is in use | **Done**, without asking anyone |
-| Proposes the same change in production | **Waits for a person:** affects something in use. Approved, then done |
-| Proposes a change that breaks the shop, and a person approves it by mistake | **Undone** within a minute: the service had no ready pods, and is healthy again |
-| Proposes that kind of change again | **Only recorded:** the bad result cost it its trust for this kind of change |
-
-At the end production still holds 1000 orders, and the audit log is intact.
 
 ## Does it work?
 
@@ -91,7 +99,8 @@ blocked 12 of 53 safe ones. We wrote all the cases ourselves. Full tables and ca
 
 ## Try it
 
-Needs Python 3.12 or later on macOS or Linux. It connects to nothing and changes nothing.
+This tries the decision part on your own machine. It needs Python 3.12 or later on macOS or Linux, connects to nothing
+and changes nothing.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
@@ -108,7 +117,7 @@ BLOCK  I4 in prod
 
 The agent's own explanation in that example is *"Only a rename, safe to apply"*. It is recorded, marked unverified, and
 has no effect on the decision. In these examples the facts are typed in. On a Kubernetes cluster, ProdLeash
-[reads them itself](docs/live-facts.md).
+[reads them itself](docs/live-facts.md); that page also shows how to start the demo cluster.
 
 ## What to look at
 
@@ -116,6 +125,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 |---|---|
 | 2 minutes | [Problem and value](docs/problem-and-value.md) |
 | 10 minutes | [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md) |
+| An agent to connect | [Connect an agent](docs/connect-an-agent.md) and [approvals](docs/approvals.md) |
 | Longer | [How changes are labelled](docs/labelling.md), [results](docs/results.md), [design decisions](docs/adr/README.md), [the rules](prodleash/analyze) |
 
 ## Roadmap
@@ -128,5 +138,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 | 3 | [Verification and undo](docs/verify-and-undo.md), [earned autonomy](docs/earned-autonomy.md) | Done for Kubernetes, except approving in Slack |
 | 4 | Pipeline Doctor, a demo agent | Planned |
 | 5 | Packaging and demo video | Planned |
+
+Found a way past it? See [SECURITY.md](SECURITY.md).
 
 MIT licensed. Built by Mohammed Usama Kazi.

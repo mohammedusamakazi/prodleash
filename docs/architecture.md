@@ -1,13 +1,12 @@
 # Architecture
 
-**Built** means it is in this repository and tested. **Planned** parts are design only.
+Everything shown here is in this repository and tested. What is still missing is in the [roadmap](../README.md#roadmap).
 
 ## The whole system
 ```mermaid
 flowchart LR
   classDef ext fill:#F6F5F1,stroke:#121A2B,color:#121A2B
   classDef built fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
-  classDef plan fill:#FFFFFF,stroke:#121A2B,color:#121A2B,stroke-dasharray:5 4
   AG["AI agent<br/>read-only access"]:::ext
   PPL["Approvers"]:::ext
   LIVE["Live systems<br/>Kubernetes · Terraform · GitHub"]:::ext
@@ -30,28 +29,11 @@ flowchart LR
   COL -. "read" .-> LIVE
   style PL fill:#FFFFFF,stroke:#0E7C6B,color:#121A2B
 ```
-Green is built. Dashed is planned.
-
-## What runs today
-```mermaid
-sequenceDiagram
-  autonumber
-  participant U as You
-  participant C as Command line
-  participant T as Registered targets
-  participant I as Impact check
-  participant P as Policy
-  participant A as Audit log
-  U->>C: Proposed change and observed facts
-  C->>C: Refuse anything that does not fit the schema
-  C->>T: Which environment is this target?
-  T-->>C: Production, or production if not registered
-  C->>I: Change and facts
-  I-->>P: Findings, most severe first
-  P-->>C: Allow, ask or block, with reasons
-  C->>A: Record the decision
-  C-->>U: Decision. Nothing was executed
-```
+## The two ways to run it
+- **Shadow mode on the command line:** you give it a change, it decides and records. Nothing is executed. This is the only
+  way for Terraform and pipelines so far.
+- **The gateway, for Kubernetes:** agents propose over MCP, and approved changes are carried out. The steps are in
+  [approvals.md](approvals.md).
 
 ## How the impact is worked out
 Every rule that matches adds a finding. **The most severe one decides**, so a dangerous line cannot hide among harmless ones.
@@ -67,7 +49,7 @@ flowchart TB
   Q2 -- no --> Q3["Affects something in use?"]:::q
   Q3 -- yes --> I2["I2 · one approval"]:::stop
   Q3 -- no --> Q4["Changes anything live?"]:::q
-  Q4 -- yes --> I1["I1 · one approval, can be earned later"]:::q
+  Q4 -- yes --> I1["I1 · one approval, or earned trust"]:::q
   Q4 -- no --> I0["I0 · allowed"]:::ok
 ```
 Outcomes shown are for production. Other environments are in [labelling.md](labelling.md).
@@ -79,7 +61,7 @@ Outcomes shown are for production. Other environments are in [labelling.md](labe
 | Impact check | Rules for Terraform (AWS types), Kubernetes and pipelines | `prodleash/analyze/` | Built |
 | Policy | Impact class and environment to outcome, with limits fixed in code | `prodleash/policy.py`, `impact.py` | Built |
 | Targets | The real environment of each target | `prodleash/targets.py` | Built |
-| Audit log | Hash-chained record, in a file for now | `prodleash/audit.py` | Built |
+| Audit log | Hash-chained record, in PostgreSQL for the gateway and in a file for the command line | `prodleash/audit.py` | Built |
 | Secret removal | Cleans text before it is stored or shown | `prodleash/redact.py` | Built |
 | Live facts | Exact result, traffic, dependents and stored data, read from a cluster ([more](live-facts.md)) | `prodleash/live/` | Built for Kubernetes |
 | Gateway | Takes proposals over HTTP, decides, stores, collects approvals ([more](approvals.md)) | `prodleash/gateway/` | Built |
@@ -100,7 +82,8 @@ More in the [design decisions](adr/README.md).
 
 ## Known blind spots
 A review before the first merge tried 45 inputs that no test covered. 33 did not get the answer they should have,
-although every check was green. They are fixed and kept in `tests/test_hostile_input.py`. Expect more like them.
+although every check was green. Reviews since then found more, for example a disk that is deleted by giving it a new
+owner. All are fixed and kept as tests, many in `tests/test_hostile_input.py`. Expect more like them.
 
 - Terraform and pipeline facts are still typed in by hand, so those decisions are only as good as their input.
 - Facts describe a whole Terraform plan, not each resource in it.
