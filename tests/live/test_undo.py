@@ -41,3 +41,24 @@ def test_a_wrong_selector_in_production_is_undone(web: Any) -> None:
     assert (
         kubectl("get", "service/orders", "-n", "shop-prod", "-o", "jsonpath={.spec.selector.app}") == "orders"
     )
+
+
+def test_a_new_deployment_that_never_starts_is_removed(web: Any) -> None:
+    container = {"name": "c", "image": "python:0.0.0-does-not-exist"}
+    labels = {"app": "newcomer"}
+    manifest = {
+        "apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "newcomer", "namespace": "shop-dev"},
+        "spec": {"selector": {"matchLabels": labels},
+                 "template": {"metadata": {"labels": labels}, "spec": {"containers": [container]}}},
+    }  # fmt: skip
+    body = {**ORDERS, "operation": "create", "name": "newcomer", "manifest": manifest}
+    assert "undone" in go(web, "shop-dev", **body)
+    assert kubectl("get", "deployment/newcomer", "-n", "shop-dev", "--ignore-not-found") == ""
+
+
+def test_a_deleted_deployment_that_was_needed_comes_back(web: Any) -> None:
+    assert "undone" in go(web, "shop-dev", **{**ORDERS, "operation": "delete"})
+    ready = kubectl(
+        "get", "deployment/orders", "-n", "shop-dev", "-o", "jsonpath={.status.availableReplicas}"
+    )
+    assert ready == "2"

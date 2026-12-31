@@ -5,10 +5,10 @@ from typing import Any
 import httpx
 import pytest
 
-from prodleash.live.plan import merge_patch
-from prodleash.undo import difference
+from prodleash.live.plan import Proposal, merge_patch
+from prodleash.undo import Applied, CannotUndo, difference, take_back
 from tests.test_gateway import Desk, cluster, desk
-from tests.test_live import EDIT, deployment, obj, service
+from tests.test_live import EDIT, Cluster, create, deployment, obj, service
 
 __all__ = ["cluster", "desk"]
 
@@ -221,3 +221,52 @@ def test_undo_tries_again_when_only_the_status_moved(shop: Desk) -> None:
 def test_a_difference_can_be_applied_both_ways(old: Any, new: Any) -> None:
     assert merge_patch(old, difference(old, new)) == new
     assert merge_patch(new, difference(new, old)) == old
+    assert merge_patch(new, take_back(old, new, new)) == old
+
+
+def test_what_others_added_since_is_kept() -> None:
+    before: dict[str, Any] = {"metadata": {}, "data": {"A": "1"}}
+    after = {"metadata": {"labels": {"x": "1"}}, "data": {"A": "2", "B": "1"}}
+    now = {"metadata": {"labels": {"x": "1", "theirs": "2"}}, "data": {"A": "2", "B": "1", "C": "3"}}
+    assert merge_patch(now, take_back(before, after, now)) == {
+        "metadata": {"labels": {"theirs": "2"}},
+        "data": {"A": "1", "C": "3"},
+    }
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_a_new_object_is_only_removed_if_nobody_else_touched_it(cluster: Cluster, edited: bool) -> None:
+    cluster.writable = True
+    api, _ = cluster.clients()
+    path = "/api/v1/namespaces/shop/configmaps"
+    manifest = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "new", "namespace": "shop"}}
+    made = api._send("POST", path, json={**manifest, "data": {"A": "1"}})
+    proposal = Proposal.model_validate(
+        {"agent": "a", "target": "shop", "operation": "create", "api_version": "v1", "kind": "ConfigMap",
+         "name": "new", "namespace": "shop", "manifest": manifest}
+    )  # fmt: skip
+    if edited:
+        cluster.objects[-1]["data"] = {"A": "theirs"}
+        with pytest.raises(CannotUndo, match="someone changed"):
+            Applied(proposal, None, made).undo(api)
+    else:
+        Applied(proposal, None, made).undo(api)
+    assert any(o["metadata"]["name"] == "new" for o in cluster.objects) is edited
+
+
+@pytest.mark.parametrize(("ready", "expected"), [(1, "verified"), (0, "undone")])
+def test_a_new_workload_has_to_start(shop: Desk, ready: int, expected: str) -> None:
+    def react() -> None:
+        for o in shop.cluster.objects:
+            if o["metadata"]["name"] == "new":
+                o["status"] = {"observedGeneration": 1, "updatedReplicas": 1, "availableReplicas": ready}
+
+    shop.cluster.after_write = react
+    template = {
+        "metadata": {"labels": {"app": "new"}},
+        "spec": {"containers": [{"name": "c", "image": "a:1"}]},
+    }
+    approved(
+        shop, target="dev", **create("Deployment", "apps/v1", spec={"replicas": 1, "template": template})
+    )
+    assert shop.execute("dev") == expected

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from prodleash.gateway.service import NEEDED, seal
@@ -18,7 +18,7 @@ from prodleash.gateway.store import Row, Store, expire, record
 from prodleash.impact import Environment, Outcome
 from prodleash.live.api import ApiError, KubeApi
 from prodleash.live.graph import Ref
-from prodleash.live.health import Baseline, Reading, baseline, compare
+from prodleash.live.health import ROLLS_OUT, Baseline, Reading, baseline, compare
 from prodleash.live.plan import Plan, Proposal, Refused, make_plan
 from prodleash.live.traffic import Traffic
 from prodleash.policy import POLICY_VERSION, decide
@@ -54,6 +54,9 @@ class Executor:
             return self._finish(row, "void", str(reason))
         try:
             healthy = baseline(self._watched(proposal, plan), self.api, self.traffic)
+            if proposal.operation == "create" and proposal.kind in ROLLS_OUT:  # it has to start as well
+                new = Ref(proposal.kind, proposal.namespace or "", proposal.name)
+                healthy = replace(healthy, rolled_out=(*healthy.rolled_out, new))
         except ApiError as error:
             return self._finish(row, "void", f"the health before the change could not be read ({error})")
         try:

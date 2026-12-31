@@ -22,7 +22,7 @@ The changed object and everything found to depend on it:
 | Ready pods | A Service that had ready pods has none. After 10 seconds of this there is no more waiting |
 | Traffic | A Service with at least one request per second falls below half |
 
-Something that was already broken is not held against the change. The times can be set per target.
+A new workload has to start as well. Something that was already broken is not held against the change. The times can be set per target.
 
 ## Results
 | Result | Meaning |
