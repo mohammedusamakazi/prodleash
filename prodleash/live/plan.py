@@ -9,6 +9,7 @@ from typing import Any, Literal, Self
 from pydantic import Field, model_validator
 
 from prodleash.change import Facts, KubernetesChange, Strict
+from prodleash.impact import Environment
 from prodleash.live.api import ApiError, KubeApi
 from prodleash.live.graph import OTHERS, UNDERSTOOD, WORKLOADS, Ref, Snapshot, ref
 from prodleash.live.traffic import Traffic
@@ -30,7 +31,7 @@ class Proposal(Strict):
     target: str
     reason: str = Field(default="", max_length=500)
     operation: Literal["create", "patch", "delete"]
-    api_version: str = Field(pattern=r"^([a-z0-9.-]+/)?v[a-z0-9]+$")
+    api_version: str = Field(pattern=r"^([a-z0-9]([a-z0-9.-]*[a-z0-9])?/)?v[a-z0-9]+$")
     kind: str = Field(pattern=r"^[A-Z][A-Za-z0-9]+$")
     name: str = Field(pattern=NAME)
     namespace: str | None = Field(default=None, pattern=NAME)
@@ -50,6 +51,8 @@ class Proposal(Strict):
 class Plan:
     change: KubernetesChange
     facts: Facts
+    environment: Environment
+    reaches: tuple[str, ...]  # what it touches outside its target; such a change is judged as production
     live_version: str | None  # uid and resourceVersion the plan was made against; None for a new object
 
 
@@ -99,7 +102,12 @@ def make_plan(proposal: Proposal, target: Target, api: KubeApi, traffic: Traffic
     if standard and _group(standard) != _group(p.api_version):
         unknown.append(f"what a {p.kind} from {p.api_version} is")
     after = _after(p, namespace, live, api, unknown)
-    facts = _facts(p, namespace, live, after, target, api, traffic, unknown)
+    snapshot = Snapshot(api)
+    facts, affected = _facts(p, namespace, live, after, target, api, snapshot, traffic, unknown)
+    outside = {r for r in affected if r.namespace and r.namespace not in target.namespaces}
+    if after is not None:
+        outside |= set(snapshot.reached_from(Ref(p.kind, namespace or "", p.name), after, target.namespaces))
+    environment = Environment.PROD if outside else target.environment
     before = tidy(live) if live is not None else None
     labels = ((live or after or {}).get("metadata") or {}).get("labels") or {}
     named: dict[str, Any] = {"apiVersion": p.api_version, "kind": p.kind, "name": p.name, "labels": labels}
@@ -108,7 +116,7 @@ def make_plan(proposal: Proposal, target: Target, api: KubeApi, traffic: Traffic
     change = KubernetesChange(operation=p.operation, object=named, before=before, after=after)
     meta = (live or {}).get("metadata") or {}
     version = f"{meta['uid']}/{meta['resourceVersion']}" if live is not None else None
-    return Plan(change, facts, version)
+    return Plan(change, facts, environment, tuple(f"{r} in {r.namespace}" for r in sorted(outside)), version)
 
 
 def _group(api_version: str) -> str:
@@ -155,9 +163,8 @@ def _after(
 
 def _facts(
     p: Proposal, namespace: str | None, live: dict[str, Any] | None, after: dict[str, Any] | None,
-    target: Target, api: KubeApi, traffic: Traffic, unknown: list[str],
-) -> Facts:  # fmt: skip
-    snapshot = Snapshot(api)
+    target: Target, api: KubeApi, snapshot: Snapshot, traffic: Traffic, unknown: list[str],
+) -> tuple[Facts, set[Ref]]:  # fmt: skip
     start = Ref(p.kind, namespace or "", p.name)
     affected: set[Ref] = set()
     if p.kind == "CustomResourceDefinition":
@@ -186,7 +193,7 @@ def _facts(
         selector = spec.get("selector")
         if selector:
             values["pods_matched_after"] = snapshot.pods_matching(namespace or "", {"matchLabels": selector})
-    return Facts(**values, unknown=tuple(unknown))
+    return Facts(**values, unknown=tuple(unknown)), affected
 
 
 def _seen_through_others(service: Ref, rates: dict[Ref, float | None], snapshot: Snapshot) -> bool:

@@ -67,8 +67,11 @@ def _plan(args: argparse.Namespace) -> int:
         "operation": proposal.operation,
         "facts": plan.facts.model_dump(mode="json", exclude_defaults=True),
         "live_version": plan.live_version,
+        "reaches_outside_target": list(plan.reaches),
     }
-    _record(args.audit, decide(plan.change, plan.facts, target.environment), about)
+    if plan.reaches:
+        print(f"reaches outside {proposal.target}, so judged as production: {', '.join(plan.reaches)}")
+    _record(args.audit, decide(plan.change, plan.facts, plan.environment), about)
     return 0
 
 

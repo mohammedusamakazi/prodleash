@@ -21,6 +21,11 @@ flowchart LR
 | Stored data | Volume claims. A claim that has a disk counts as holding data, since its contents cannot be seen | Assumed to hold data |
 | Environment | The registered target, checked against the object's namespace | Refused |
 
+## A label is not a boundary
+A job in dev can still delete the production database, if that is the address it was given. So ProdLeash also looks at
+where a change points, and at who uses what it changes. If either is outside the registered target, the change is judged
+as production.
+
 ## A preview needs write permission
 Kubernetes checks a dry run with the same permissions as a real write, so a read-only account cannot preview a change.
 The planner therefore has write permission **and** an admission policy that refuses anything from it that is not a dry
@@ -30,7 +35,8 @@ it to be refused.
 ## Limits
 - Secrets are refused completely. The planner cannot read them, and an agent should not be sending them.
 - Terraform and pipeline facts are still typed in.
-- Dependencies that exist only inside a program, or outside the cluster, cannot be seen.
+- Dependencies are found by service name. One that is written as an IP address, kept in a Secret, or exists only inside a
+  program or outside the cluster cannot be seen.
 - A database has no request count of its own. It is judged by the services that use it.
 - Data that can be recreated is listed in the target file, not on the object, so an agent cannot mark it as disposable.
 

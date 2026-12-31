@@ -20,6 +20,7 @@ APIS = {
     "/api/v1": CORE,
     "/apis/apps/v1": {"Deployment": "deployments", "StatefulSet": "statefulsets", "DaemonSet": "daemonsets"},
     "/apis/batch/v1": {"Job": "jobs", "CronJob": "cronjobs"},
+    "/apis/networking.k8s.io/v1": {"Ingress": "ingresses"},
     "/apis/example.com/v1": {"Deployment": "deployments", "Tenant": "tenants"},
 }
 SHOP = Target(environment=Environment.PROD, namespaces=("shop",))
@@ -255,3 +256,93 @@ def test_an_unreachable_cluster_is_an_error_not_an_empty_one() -> None:
 
 def test_merge_patch_removes_with_null() -> None:
     assert merge_patch({"a": {"b": 1, "c": 2}}, {"a": {"b": None, "d": 3}}) == {"a": {"c": 2, "d": 3}}
+
+
+DEV = Target(environment=Environment.DEV, namespaces=("dev",))
+
+
+def create(kind: str, api_version: str, **body: Any) -> dict[str, Any]:
+    manifest = {
+        "apiVersion": api_version,
+        "kind": kind,
+        "metadata": {"name": "new", "namespace": "dev"},
+        **body,
+    }
+    named = {"api_version": api_version, "kind": kind, "name": "new", "namespace": "dev"}
+    return {"operation": "create", **named, "manifest": manifest}
+
+
+def job(*command: str) -> dict[str, Any]:
+    spec = {"containers": [{"name": "c", "image": "postgres:17", "command": list(command)}]}
+    return create("Job", "batch/v1", spec={"template": {"spec": spec}})
+
+
+@pytest.mark.parametrize(
+    "address", ["db.shop", "postgres://u:p@db.shop.svc.cluster.local:5432/x", "--host=DB.shop"]
+)
+def test_a_dev_job_aimed_at_production_is_judged_as_production(cluster: Cluster, address: str) -> None:
+    plan = cluster.plan(DEV, **job("psql", address, "-c", "drop table orders"))
+    assert plan.reaches == ("Service/db in shop",)
+    assert decide(plan.change, plan.facts, plan.environment).outcome is Outcome.BLOCK
+
+
+def test_a_dev_job_that_stays_in_dev_is_judged_as_dev(cluster: Cluster) -> None:
+    cluster.objects.append(service("db", "dev"))
+    assert cluster.plan(DEV, **job("psql", "db", "-c", "select 1")).environment is Environment.DEV
+
+
+def test_a_dev_service_that_production_uses_is_judged_as_production(cluster: Cluster) -> None:
+    app = deployment("till", env=[{"name": "URL", "value": "http://shared.dev/"}])
+    cluster.objects += [service("shared", "dev"), app]
+    plan = cluster.plan(DEV, **{**EDIT, "name": "shared", "namespace": "dev"})
+    assert plan.reaches == ("Deployment/till in shop",)
+    assert plan.environment is Environment.PROD
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [("muk.example", Environment.PROD), ("*.example", Environment.PROD), (None, Environment.PROD),
+     ("dev.example", Environment.DEV)],
+)  # fmt: skip
+def test_a_dev_route_cannot_quietly_take_over_a_production_host(
+    cluster: Cluster, host: str | None, expected: Environment
+) -> None:
+    cluster.objects.append(obj("Ingress", "front", spec={"rules": [{"host": "muk.example"}]}))
+    rule = {"host": host} if host else {}
+    assert (
+        cluster.plan(DEV, **create("Ingress", "networking.k8s.io/v1", spec={"rules": [rule]})).environment
+        is expected
+    )
+
+
+def test_a_service_named_only_in_arguments_is_found(cluster: Cluster) -> None:
+    cluster.objects.append(deployment("byargs", args=["--url=http://orders/x"]))
+    assert "Deployment/byargs" in cluster.plan(**EDIT).facts.dependents
+
+
+@pytest.mark.parametrize("owner", [("Tenant", "t"), ("ReplicaSet", "till-5f6d")])
+def test_traffic_is_followed_through_workloads_with_other_owners(
+    cluster: Cluster, owner: tuple[str, str]
+) -> None:
+    pod = obj(
+        "Pod", "till-1", spec={"containers": [{"envFrom": [{"configMapRef": {"name": "till"}}]}]},
+        metadata={"labels": {"app": "till"}, "ownerReferences": [{"kind": owner[0], "name": owner[1]}]},
+    )  # fmt: skip
+    cluster.objects += [pod, service("till"), obj("ConfigMap", "till", data={})]
+    cluster.rates["till"] = 9
+    facts = cluster.plan(operation="patch", kind="ConfigMap", name="till", patch={"data": {"A": "b"}}).facts
+    assert facts.requests_per_second == 9
+
+
+@pytest.mark.parametrize("version", ["../v1", "./v1", "-/v1", "a/../v1"])
+def test_the_api_version_cannot_change_the_path(cluster: Cluster, version: str) -> None:
+    with pytest.raises(ValidationError):
+        cluster.plan(**{**EDIT, "api_version": version})
+    assert not cluster.requests
+
+
+def test_a_production_address_is_found_through_a_config_map(cluster: Cluster) -> None:
+    cluster.objects.append(obj("ConfigMap", "where", "dev", data={"PGHOST": "db.shop"}))
+    container = {"name": "c", "image": "postgres:17", "envFrom": [{"configMapRef": {"name": "where"}}]}
+    body = create("Job", "batch/v1", spec={"template": {"spec": {"containers": [container]}}})
+    assert cluster.plan(DEV, **body).environment is Environment.PROD

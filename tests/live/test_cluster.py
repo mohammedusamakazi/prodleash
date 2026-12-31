@@ -30,7 +30,7 @@ def ask(where: str, **body: Any) -> tuple[Plan, Decision]:
     proposal = Proposal.model_validate({"agent": "test", **body})
     target = load_targets(TARGETS)[proposal.target]
     plan = make_plan(proposal, target, *connect())
-    return plan, decide(plan.change, plan.facts, target.environment)
+    return plan, decide(plan.change, plan.facts, plan.environment)
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -108,6 +108,20 @@ def test_a_patch_that_changes_nothing_is_allowed() -> None:
 def test_production_cannot_be_passed_off_as_dev() -> None:
     with pytest.raises(Refused, match="not part of target"):
         ask("shop-prod", **{**SELECTOR_EDIT, "target": "shop-dev"})
+
+
+def test_a_dev_job_aimed_at_the_production_database_is_judged_as_production() -> None:
+    command = ["psql", "-h", "orders-db.shop-prod", "-U", "postgres", "-c", "drop table orders"]
+    container = {"name": "c", "image": "postgres:17.12-trixie", "command": command}
+    manifest = {
+        "apiVersion": "batch/v1", "kind": "Job", "metadata": {"name": "tidy", "namespace": "shop-dev"},
+        "spec": {"template": {"spec": {"restartPolicy": "Never", "containers": [container]}}},
+    }  # fmt: skip
+    plan, decision = ask(
+        "shop-dev", operation="create", api_version="batch/v1", kind="Job", name="tidy", manifest=manifest
+    )
+    assert plan.reaches == ("Service/orders-db in shop-prod",)
+    assert decision.outcome is Outcome.BLOCK
 
 
 def test_after_all_of_this_nothing_has_changed() -> None:

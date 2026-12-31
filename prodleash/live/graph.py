@@ -92,16 +92,51 @@ def _walk(value: Any) -> Iterator[tuple[str, Any]]:
             yield from _walk(item)
 
 
+def _strings(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
+def mentions(service: Ref, namespace: str, value: Any) -> bool:
+    """Does any text contain the service's address, as it would be written in this namespace?"""
+    name, space = re.escape(service.name), re.escape(service.namespace)
+    address = rf"{name}\.{space}"
+    if namespace == service.namespace:
+        address = rf"{name}(\.{space}|(?!\.))"
+    pattern = re.compile(rf"(?<![\w.-]){address}(?![\w-])", re.IGNORECASE)
+    return any(pattern.search(text) for text in _strings(value))
+
+
+def _hosts(route: dict[str, Any]) -> set[str]:
+    """Host names a route answers to. "*" when it names none, because it then answers to all of them."""
+    spec = route.get("spec") or {}
+    if "hostnames" in spec or "parentRefs" in spec:
+        return set(spec.get("hostnames") or ["*"])
+    return {rule.get("host") or "*" for rule in spec.get("rules") or [{}]}
+
+
+def _overlap(ours: set[str], theirs: set[str]) -> bool:
+    def covers(a: str, b: str) -> bool:
+        return a == b or (a.startswith("*") and b.endswith(a[1:]))
+
+    return any(covers(a, b) or covers(b, a) for a in ours for b in theirs)
+
+
 def references(template: dict[str, Any]) -> set[tuple[str, str]]:
     """(kind, name) of everything a pod template mounts, reads or runs as."""
-    found: set[tuple[str, str]] = set()
-    for key, item in _walk(template.get("spec") or {}):
+    spec = template.get("spec") or {}
+    found = {("ServiceAccount", str(spec.get("serviceAccountName") or "default"))}
+    for key, item in _walk(spec):
         if key in ("configMapRef", "configMapKeyRef", "configMap") and isinstance(item, dict):
             found.add(("ConfigMap", str(item.get("name"))))
         elif key == "persistentVolumeClaim" and isinstance(item, dict):
             found.add(("PersistentVolumeClaim", str(item.get("claimName"))))
-        elif key == "serviceAccountName":
-            found.add(("ServiceAccount", str(item)))
     return found
 
 
@@ -123,16 +158,18 @@ class Snapshot:
         return ((r, o) for r, o in self.objects.items() if r.kind in kinds)
 
     def workloads(self) -> Iterator[tuple[Ref, dict[str, Any]]]:
-        """Top-level workloads. A pod owned by one of them is left out; any other owner stands in for it."""
+        """Every workload once: a pod or job is left out only if its maker is listed itself."""
         for r, obj in self.of(*WORKLOADS):
             owners = (obj.get("metadata") or {}).get("ownerReferences") or []
-            if not owners:
+            if not any(self._owner(r.namespace, o) in self.objects for o in owners):
                 yield r, pod_template(r.kind, obj)
-            elif owners[0].get("kind") not in {*WORKLOADS, "ReplicaSet"}:
-                yield (
-                    Ref(str(owners[0].get("kind")), r.namespace, str(owners[0].get("name"))),
-                    pod_template(r.kind, obj),
-                )
+
+    @staticmethod
+    def _owner(namespace: str, owner: dict[str, Any]) -> Ref:
+        kind, name = str(owner.get("kind")), str(owner.get("name"))
+        if kind == "ReplicaSet":  # made by a Deployment, and named after it
+            return Ref("Deployment", namespace, name.rpartition("-")[0])
+        return Ref(kind, namespace, name)
 
     def affected_by(self, start: Ref, obj: dict[str, Any]) -> list[Ref]:
         """Everything that may notice a change to `start`, near and far."""
@@ -212,21 +249,29 @@ class Snapshot:
 
     def _mentions(self, service: Ref) -> Iterator[Ref]:
         """Workloads and ConfigMaps whose settings contain the service's address."""
-        name, space = re.escape(service.name), re.escape(service.namespace)
-        near = re.compile(rf"(^|[/@,\s=\"']){name}(?![\w-])(\.{space}\b|(?!\.))")
-        far = re.compile(rf"(^|[/@,\s=\"']){name}\.{space}(?![\w-])")
-
-        def found(namespace: str, texts: Iterator[str]) -> bool:
-            pattern = near if namespace == service.namespace else far
-            return any(pattern.search(text) for text in texts)
-
         for user, template in self.workloads():
-            values = (str(i) for k, i in _walk(template.get("spec")) if k == "value")
-            if found(user.namespace, values):
+            if mentions(service, user.namespace, template.get("spec")):
                 yield user
         for r, obj in self.of("ConfigMap"):
-            if found(r.namespace, (str(v) for v in (obj.get("data") or {}).values())):
+            if mentions(service, r.namespace, obj.get("data")):
                 yield r
+
+    def reached_from(self, r: Ref, after: dict[str, Any], inside: tuple[str, ...]) -> list[Ref]:
+        """Services and routes outside `inside` that the new version points at or competes with."""
+        body: dict[str, Any] = {k: v for k, v in after.items() if k not in ("metadata", "status")}
+        if r.kind in WORKLOADS:  # the address may be in a ConfigMap that it reads
+            for kind, name in references(pod_template(r.kind, after)):
+                if kind == "ConfigMap":
+                    body[f"ConfigMap/{name}"] = self.objects.get(Ref(kind, r.namespace, name), {}).get("data")
+        found = [
+            s for s, _ in self.of("Service") if s.namespace not in inside and mentions(s, r.namespace, body)
+        ]
+        if r.kind in ("Ingress", "HTTPRoute"):
+            mine = _hosts(after)
+            for other, obj in self.of("Ingress", "HTTPRoute"):
+                if other.namespace not in inside and _overlap(mine, _hosts(obj)):
+                    found.append(other)
+        return sorted(found)
 
     def claims_of(self, owner: Ref) -> list[Ref]:
         """Volume claims that hold an object's data."""
