@@ -1,0 +1,12 @@
+# Who may propose and who may approve. Copy to config/access.yaml, which Git ignores.
+agents:
+  pipeline-doctor:
+    # Make a token with `openssl rand -hex 32`, and store only its hash: printf %s "$TOKEN" | sha256sum
+    token_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+    owner: asha # the person who runs this agent, and so cannot approve what it proposes
+    targets: [shop-dev, shop-prod]
+people:
+  asha:
+    password: "replace me" # the output of: python -m prodleash hash-password
+  ben:
+    password: "replace me"

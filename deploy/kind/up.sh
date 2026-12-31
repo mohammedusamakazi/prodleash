@@ -20,14 +20,20 @@ kubectl rollout status -n monitoring deployment/prometheus --timeout=180s
 kubectl exec -n shop-prod orders-db-0 -- psql -U postgres -qc \
   "create table if not exists orders as select g as id, 'customer ' || g as customer from generate_series(1, 1000) g"
 
+deploy/kind/executors.sh
+
 umask 077
 mkdir -p .local
 kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > .local/ca.crt
-kubectl create token planner -n prodleash --duration=2h > .local/planner.token
-cat > .local/planner.env <<ENV
-export PRODLEASH_KUBE_URL=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+url=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+for account in planner executor-shop-prod executor-shop-dev; do
+  kubectl create token "$account" -n prodleash --duration=2h > ".local/$account.token"
+  cat > ".local/$account.env" <<ENV
+export PRODLEASH_KUBE_URL=$url
 export PRODLEASH_KUBE_CA_FILE=$PWD/.local/ca.crt
-export PRODLEASH_KUBE_TOKEN_FILE=$PWD/.local/planner.token
+export PRODLEASH_KUBE_TOKEN_FILE=$PWD/.local/$account.token
 export PRODLEASH_PROMETHEUS_URL=http://127.0.0.1:9090
 ENV
+done
+kubectl create token stray -n default --duration=2h > .local/stray.token
 echo "ready: run 'kubectl port-forward -n monitoring service/prometheus 9090' and '. .local/planner.env'"

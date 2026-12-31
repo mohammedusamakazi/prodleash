@@ -3,3 +3,4 @@
 - [0002 · Code decides, not a model](0002-code-decides-not-a-model.md)
 - [0003 · Labels before rules](0003-labels-before-rules.md)
 - [0004 · Unrecognised means strict](0004-unrecognised-means-strict.md)
+- [0005 · The executor decides again](0005-the-executor-decides-again.md)

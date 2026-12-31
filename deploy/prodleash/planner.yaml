@@ -15,7 +15,7 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: prodleash-planner
+  name: prodleash-reader
 rules:
   - apiGroups: [""]
     resources: [pods, services, configmaps, persistentvolumeclaims, persistentvolumes, namespaces, nodes, serviceaccounts]
@@ -26,7 +26,13 @@ rules:
   - apiGroups: [rbac.authorization.k8s.io, apiextensions.k8s.io, admissionregistration.k8s.io]
     resources: ["*"]
     verbs: [get, list]
-  # Dry runs only: enforced by the policy below.
+---
+# Dry runs only: enforced by the policy below.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: prodleash-preview
+rules:
   - apiGroups: [""]
     resources: [services, configmaps, persistentvolumeclaims, namespaces]
     verbs: [create, patch]
@@ -37,11 +43,24 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: prodleash-planner
+  name: prodleash-planner-reads
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: prodleash-planner
+  name: prodleash-reader
+subjects:
+  - kind: ServiceAccount
+    name: planner
+    namespace: prodleash
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prodleash-planner-previews
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: prodleash-preview
 subjects:
   - kind: ServiceAccount
     name: planner

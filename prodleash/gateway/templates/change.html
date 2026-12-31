@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% set parts = c.object.split("/") %}
+{% block title %}Change {{ c.id }}{% endblock %}
+{% block main %}
+<h1>{{ {"patch": "Change", "create": "Create", "delete": "Delete"}[c.shown.operation] }} {{ parts[-3] }} {{ parts[-1] }}</h1>
+<p class="muted">Change {{ c.id }}, proposed by {{ c.agent }} for {{ c.target }}</p>
+{% if problem %}<p class="stop" role="alert">{{ problem }}</p>{% endif %}
+
+<div class="box"><dl>
+  <dt>Status</dt><dd><strong>{{ c.status }}</strong>{% if c.result %}: {{ c.result }}{% endif %}</dd>
+  <dt>Judged as</dt><dd>{{ meaning | capitalize }} ({{ c.impact }}, {{ c.environment }})</dd>
+  {% if c.shown.reaches %}<dt>Reaches outside its target</dt><dd class="stop">{{ c.shown.reaches | join(", ") }}</dd>{% endif %}
+  <dt>Namespace</dt><dd>{{ parts[-2] or "none (whole cluster)" }}</dd>
+  {% if c.status == "waiting" %}<dt>Expires</dt><dd>{{ c.expires_at.strftime("%H:%M %Z") }}</dd>{% endif %}
+</dl></div>
+
+<h2>Why</h2>
+<ul>{% for reason in c.shown.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+
+<h2>Facts read from the live system</h2>
+<div class="box"><dl>
+{% for name, value in c.shown.facts.items() %}
+  <dt>{{ name | replace("_", " ") | capitalize }}</dt><dd>{{ value | join(", ") if value is sequence and value is not string else value }}</dd>
+{% else %}<dt>None apply</dt><dd></dd>{% endfor %}
+</dl></div>
+
+<h2>What changes</h2>
+{% if c.shown.operation == "delete" %}<p class="stop">The whole object is deleted.</p>
+{% elif c.shown.lines %}
+<div class="scroll"><table><tr><th>Setting</th><th>Now</th><th>After</th></tr>
+{% for path, old, new in c.shown.lines %}<tr><td class="value">{{ path }}</td><td class="value">{{ old }}</td><td class="value">{{ new }}</td></tr>
+{% endfor %}</table></div>
+{% else %}<p>Nothing.</p>{% endif %}
+
+<h2>The agent's own explanation <span class="muted">(not verified)</span></h2>
+<p class="box">{{ c.shown.agent_reason or "None given." }}</p>
+
+{% if needed %}<h2>Approvals</h2>
+<p>{{ approvers | length }} of {{ needed }}{% if approvers %}: {{ approvers | join(", ") }}{% endif %}</p>{% endif %}
+{% if c.status == "waiting" %}
+<form method="post" action="/changes/{{ c.id }}">
+  <input type="hidden" name="seal" value="{{ c.seal }}">
+  <input type="hidden" name="form_token" value="{{ form_token }}">
+  {% if may_approve %}<button class="main" name="decision" value="approve">Approve this exact change</button>
+  {% elif owner == person %}<p>You run this agent, so someone else has to approve.</p>
+  {% else %}<p>You have approved this. Another person has to approve it too.</p>{% endif %}
+  <button name="decision" value="reject">Reject</button>
+</form>
+{% elif c.status == "blocked" %}<p class="stop">Blocked. This cannot be approved here. A person can still do it through the usual route.</p>{% endif %}
+<p class="muted">Seal {{ c.seal[:16] }}. An approval covers this exact change and nothing else.</p>
+{% endblock %}

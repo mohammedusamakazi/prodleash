@@ -3,12 +3,17 @@
 python -m prodleash decide examples/rename-database.json
 python -m prodleash plan proposal.json     reads a live cluster, see docs/live-facts.md
 python -m prodleash verify
+
+The gateway (`serve`) and the executor (`execute`) are described in docs/approvals.md.
 """
 
 from __future__ import annotations
 
 import argparse
+import getpass
+import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +21,10 @@ from pydantic import Field, ValidationError
 
 from prodleash.audit import AuditLog, BrokenChain
 from prodleash.change import Change, Facts, Strict
+from prodleash.executor import Executor
+from prodleash.gateway.access import Sessions, hash_password, load_access
+from prodleash.gateway.service import Gateway
+from prodleash.gateway.store import Store
 from prodleash.impact import Outcome
 from prodleash.live.api import ApiError
 from prodleash.live.connect import connect
@@ -96,8 +105,47 @@ def _record(audit: Path, decision: Decision, about: dict[str, Any]) -> None:
     print("  shadow mode: nothing was executed")
 
 
+def _database() -> Store:
+    if "PRODLEASH_DATABASE_URL" not in os.environ:
+        raise ValueError("PRODLEASH_DATABASE_URL is not set")
+    return Store(os.environ["PRODLEASH_DATABASE_URL"])
+
+
+def _serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from prodleash.gateway.web import create_app, session_secret
+
+    store = _database()
+    store.create_tables()
+    gateway = Gateway(store, load_access(args.access), load_targets(args.targets), *connect())
+    app = create_app(gateway, Sessions(session_secret()), secure_cookie=not args.local)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning", server_header=False)
+    return 0
+
+
+def _execute(args: argparse.Namespace) -> int:
+    targets = load_targets(args.targets)
+    if args.target not in targets:
+        raise Refused(f"target {args.target} is not registered")
+    executor = Executor(_database(), args.target, targets[args.target], *connect())
+    while True:
+        done = executor.run_next()
+        if done:
+            print(f"change {done[0]}: {done[1]}, {redact(done[2])}", flush=True)
+        elif args.once:
+            return 0
+        else:
+            time.sleep(2)
+
+
+def _hash_password(args: argparse.Namespace) -> int:
+    print(hash_password(getpass.getpass()))
+    return 0
+
+
 def _verify(args: argparse.Namespace) -> int:
-    report = AuditLog(args.audit).verify(args.head)
+    report = _database().verify(args.head) if args.database else AuditLog(args.audit).verify(args.head)
     print(f"{'intact' if report.ok else 'BROKEN: ' + report.problem} ({report.entries} good entries)")
     print(f"head {report.head}")
     return 0 if report.ok else 1
@@ -115,8 +163,22 @@ def main(argv: list[str] | None = None) -> int:
     live.add_argument("proposal", type=Path)
     live.add_argument("--targets", type=Path, default=Path("config/targets.yaml"))
     live.set_defaults(run=_plan)
+    serve = commands.add_parser("serve", help="run the gateway: agent API and approvals page")
+    serve.add_argument("--targets", type=Path, default=Path("config/targets.yaml"))
+    serve.add_argument("--access", type=Path, default=Path("config/access.yaml"))
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8080)
+    serve.add_argument("--local", action="store_true", help="allow sign-in without HTTPS")
+    serve.set_defaults(run=_serve)
+    execute = commands.add_parser("execute", help="carry out ready changes for one target")
+    execute.add_argument("--target", required=True)
+    execute.add_argument("--targets", type=Path, default=Path("config/targets.yaml"))
+    execute.add_argument("--once", action="store_true", help="stop when nothing is ready")
+    execute.set_defaults(run=_execute)
+    commands.add_parser("hash-password", help="for config/access.yaml").set_defaults(run=_hash_password)
     two = commands.add_parser("verify", help="check that the audit log is intact")
     two.add_argument("--head", help="the newest hash, as recorded somewhere else")
+    two.add_argument("--database", action="store_true", help="check the gateway's log, not a file")
     two.set_defaults(run=_verify)
     args = parser.parse_args(argv)
     try:

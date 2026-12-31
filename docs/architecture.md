@@ -17,8 +17,8 @@ flowchart LR
     IMP["Impact check"]:::built
     POL["Policy"]:::built
     AUD[("Audit log<br/>hash chain")]:::built
-    APR["Approvals"]:::plan
-    EXE["Executor<br/>only holder of write access"]:::plan
+    APR["Approvals"]:::built
+    EXE["Executor<br/>only holder of write access"]:::built
     VER["Verify, undo,<br/>earned autonomy"]:::plan
   end
   AG --> MCP --> COL --> IMP --> POL
@@ -82,7 +82,9 @@ Outcomes shown are for production. Other environments are in [labelling.md](labe
 | Audit log | Hash-chained record, in a file for now | `prodleash/audit.py` | Built |
 | Secret removal | Cleans text before it is stored or shown | `prodleash/redact.py` | Built |
 | Live facts | Exact result, traffic, dependents and stored data, read from a cluster ([more](live-facts.md)) | `prodleash/live/` | Built for Kubernetes |
-| Agent connection, approvals, executor | See the [threat model](threat-model.md) | | Phase 2 |
+| Gateway | Takes proposals over HTTP, decides, stores, collects approvals ([more](approvals.md)) | `prodleash/gateway/` | Built |
+| Executor | One per target. Decides again, then writes exactly what was approved | `prodleash/executor.py` | Built for Kubernetes |
+| Agent connection | The same proposals over MCP | | Phase 2 |
 | Verify, undo, autonomy | | | Phase 3 |
 
 ## Choices that shape it

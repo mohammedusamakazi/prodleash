@@ -1,0 +1,40 @@
+# In namespaces labelled prodleash.dev/managed=true, no service account may write except the ProdLeash executors
+# and Kubernetes itself. An agent that finds a powerful token still cannot use it here. People are not affected.
+# An application that writes to its own namespace, such as an operator, needs an exception.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: prodleash-lock
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {prodleash.dev/managed: "true"}
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: ["*"]
+        resources: ["*/*"]
+    excludeResourceRules:
+      - apiGroups: ["", events.k8s.io, coordination.k8s.io]
+        apiVersions: ["*"]
+        operations: ["*"]
+        resources: [events, leases]
+  matchConditions:
+    - name: only-service-accounts
+      expression: request.userInfo.username.startsWith("system:serviceaccount:")
+    - name: not-kubernetes-itself
+      expression: '!request.userInfo.username.startsWith("system:serviceaccount:kube-system:")'
+    - name: not-the-planner-which-has-its-own-policy
+      expression: request.userInfo.username != "system:serviceaccount:prodleash:planner"
+  validations:
+    - expression: request.userInfo.username == "system:serviceaccount:prodleash:executor-" + request.namespace
+      message: this namespace is managed by ProdLeash; propose the change there instead
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: prodleash-lock
+spec:
+  policyName: prodleash-lock
+  validationActions: [Deny]

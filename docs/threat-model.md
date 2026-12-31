@@ -32,7 +32,7 @@ flowchart LR
 | # | Threat | Planned answer | Phase |
 |---|---|---|---|
 | T1 | The agent goes around the gateway | It holds no write credentials; an admission policy refuses writes from other identities in managed namespaces | 2 |
-| T2 | The agent finds a stray credential | **Not solved by ProdLeash.** Setup guide: secret scanning, narrow and short-lived credentials | Docs |
+| T2 | The agent finds a stray credential | **Solved only where the lock applies.** In managed namespaces the lock refuses other service accounts. Elsewhere: secret scanning, narrow and short-lived credentials | 2 |
 | T3 | Hidden instructions steer the agent | A fooled agent can still only propose; decisions use system facts, never the agent's reasoning | 1 |
 | T4 | A harmful change looks harmless | Impact is worked out from the live system; anything unknown is treated more strictly | 1 (rules), 2 (live facts) |
 | T5 | The agent claims the wrong environment | The environment comes from the registered target, the object must belong to it, and a change that reaches outside it is judged as production | 1, 2 |
@@ -40,7 +40,7 @@ flowchart LR
 | T7 | Terraform runs hostile code during planning | Sandbox without write credentials, allow-listed providers and modules, restricted network, no `external` data sources or provisioners | 2 |
 | T8 | An approval is replayed or forged | Single use, expiring, tied to a known person who did not start the agent | 2 and 3 |
 | T9 | The agent words the approval request to mislead | Code writes the facts; the agent's reason is shown apart and marked unverified | 2 |
-| T10 | A harmful change is split into small ones | Limits per service over time; open changes to the same service are assessed together | 2 |
+| T10 | A harmful change is split into small ones | A person is asked after five changes an hour by one agent to one target. Changes are not yet assessed together | 2 |
 | T11 | Secrets leak through plans or logs | Sensitive values removed before storage or display | 1 |
 | T12 | History is rewritten | Hash-chained audit log. This **detects** edits; someone controlling the whole database could rebuild the chain, so its latest hash must also be kept elsewhere | 1 |
 | T13 | The gateway fails or is overloaded | Fails closed: agents cannot write, people keep their normal route | 2 |

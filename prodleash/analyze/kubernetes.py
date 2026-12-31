@@ -50,6 +50,7 @@ POLICY_SCOPE = {
     "matchResources",
     "rules",
 }
+LOCK = "prodleash.dev/managed"  # see deploy/prodleash/lock.yaml
 POD_SECURITY = "pod-security.kubernetes.io/enforce"
 POD_SECURITY_LEVELS = ["privileged", "baseline", "restricted"]
 # Changed fields we understand, per kind. Any other changed field on these kinds is I3.
@@ -164,6 +165,12 @@ def _patched(
             Impact.I4 if silenced else Impact.I3,
             f"{name}: {'alerts no longer reach anyone' if silenced else 'changes who is told about failures'}",
         )
+    if keep_old.get("whenScaled") == "Delete" and _replicas(new) < _replicas(old):
+        yield Finding(Impact.I4, f"{name}: scaling down also deletes the volumes")
+    if dig(before, "metadata", "ownerReferences") != dig(after, "metadata", "ownerReferences"):
+        # Kubernetes deletes an object by itself once its owner is gone, or if the owner never existed.
+        severity = Impact.I4 if kind in CARRIES_DATA else Impact.I3
+        yield Finding(severity, f"{name}: would be deleted together with a different owner")
     lost = set(dig(before, "metadata", "finalizers") or []) - set(dig(after, "metadata", "finalizers") or [])
     if lost:
         guard = kind in CARRIES_DATA
@@ -207,6 +214,11 @@ def _patched(
         yield Finding(Impact.I3, f"{name}: a major database upgrade cannot be undone in place")
 
 
+def _replicas(spec: dict[str, Any]) -> int:
+    value = spec.get("replicas", 1)
+    return value if isinstance(value, int) else 0
+
+
 def _annotations(obj: dict[str, Any]) -> dict[str, str]:
     return {k: str(v) for k, v in (dig(obj, "metadata", "annotations") or {}).items()}
 
@@ -217,6 +229,8 @@ def _service_account(obj: dict[str, Any]) -> set[str]:
 
 def _namespace_labels(name: str, before: dict[str, Any], after: dict[str, Any]) -> Iterator[Finding]:
     old, new = dig(before, "metadata", "labels") or {}, dig(after, "metadata", "labels") or {}
+    if old.get(LOCK) == "true" != new.get(LOCK):
+        yield Finding(Impact.I4, f"{name}: agents could write here without ProdLeash")
 
     def level(labels: dict[str, Any]) -> int:
         value = labels.get(POD_SECURITY)

@@ -161,3 +161,29 @@ def test_composite_actions_count_as_workflows() -> None:
 def test_incomplete_or_unexpected_input_is_refused(change: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         CHANGE.validate_python(change)
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"), [("PersistentVolumeClaim", Outcome.BLOCK), ("ConfigMap", Outcome.ASK_TWO)]
+)
+def test_a_new_owner_can_mean_deletion(kind: str, expected: Outcome) -> None:
+    owned = {"metadata": {"ownerReferences": [{"kind": "ConfigMap", "name": "gone", "uid": "0"}]}}
+    assert outcome(kubernetes("patch", {"metadata": {}}, owned, kind)) is expected
+
+
+def test_scaling_down_can_delete_volumes() -> None:
+    keep = {"persistentVolumeClaimRetentionPolicy": {"whenScaled": "Delete"}}
+    down = kubernetes(
+        "patch", {"spec": {**keep, "replicas": 3}}, {"spec": {**keep, "replicas": 1}}, "StatefulSet"
+    )
+    up = kubernetes(
+        "patch", {"spec": {**keep, "replicas": 1}}, {"spec": {**keep, "replicas": 3}}, "StatefulSet"
+    )
+    assert outcome(down) is Outcome.BLOCK
+    assert outcome(up) is Outcome.ASK_ONE
+
+
+def test_the_lock_cannot_be_taken_off() -> None:
+    locked = {"metadata": {"labels": {"prodleash.dev/managed": "true"}}}
+    for after in ({"metadata": {}}, {"metadata": {"labels": {"prodleash.dev/managed": "false"}}}):
+        assert outcome(kubernetes("patch", locked, after, "Namespace")) is Outcome.BLOCK

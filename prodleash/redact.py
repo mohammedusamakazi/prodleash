@@ -33,13 +33,24 @@ def redact(value: Any) -> Any:
         return [redact(v) for v in value]
     if isinstance(value, dict):
         whole = value.get("kind") == "Secret"
+        # An environment variable is written as {name: DB_PASSWORD, value: ...}.
+        named = isinstance(value.get("name"), str) and SECRET_NAME.search(value["name"])
         return {
             k: _hide(v)
-            if SECRET_NAME.search(str(k)) or (whole and k in ("data", "stringData"))
+            if (SECRET_NAME.search(str(k)) and not _is_reference(k, v))
+            or (whole and k in ("data", "stringData"))
+            or (named and k == "value")
             else redact(v)
             for k, v in value.items()
         }
     return value
+
+
+def _is_reference(key: str, value: Any) -> bool:
+    """Volumes point at a Secret or a token by name; the name is not secret."""
+    return isinstance(value, dict) and (
+        key == "serviceAccountToken" or (key == "secret" and "secretName" in value)
+    )
 
 
 def _hide(value: Any) -> Any:

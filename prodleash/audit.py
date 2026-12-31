@@ -4,7 +4,7 @@ Editing, removing or reordering past entries breaks the chain, and `verify` says
 the newest entries leaves a shorter chain that is still valid, and someone who controls the file could
 rebuild all of it. Both are caught only by comparing with a head hash kept somewhere else (`expected_head`).
 
-Phase 1 stores one JSON object per line. Phase 2 moves the same chain to PostgreSQL.
+The command line keeps one JSON object per line in a file. The gateway keeps the same chain in PostgreSQL.
 """
 
 from __future__ import annotations
@@ -40,6 +40,27 @@ def _digest(entry: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def make_entry(
+    seq: int, prev: str, event: str, data: dict[str, Any], now: datetime | None = None
+) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "seq": seq,
+        "at": (now or datetime.now(UTC)).astimezone(UTC).isoformat(),
+        "event": event,
+        "data": redact(data),
+        "prev": prev,
+    }
+    entry["hash"] = _digest(entry)
+    return entry
+
+
+def check(lines: list[str], expected_head: str | None = None) -> Report:
+    report = _check(lines)
+    if report.ok and expected_head and report.head != expected_head:
+        return Report(False, report.entries, report.head, "the newest entry is not the expected one")
+    return report
+
+
 def _check(lines: list[str]) -> Report:
     head = GENESIS
     for number, line in enumerate(lines, start=1):
@@ -68,14 +89,7 @@ class AuditLog:
             report = _check(handle.read().splitlines())
             if not report.ok:
                 raise BrokenChain(report.problem)
-            entry: dict[str, Any] = {
-                "seq": report.entries + 1,
-                "at": (now or datetime.now(UTC)).astimezone(UTC).isoformat(),
-                "event": event,
-                "data": redact(data),
-                "prev": report.head,
-            }
-            entry["hash"] = _digest(entry)
+            entry = make_entry(report.entries + 1, report.head, event, data, now)
             handle.write(json.dumps(entry, sort_keys=True) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
@@ -83,7 +97,4 @@ class AuditLog:
 
     def verify(self, expected_head: str | None = None) -> Report:
         lines = self.path.read_text(encoding="utf-8").splitlines() if self.path.exists() else []
-        report = _check(lines)
-        if report.ok and expected_head and report.head != expected_head:
-            return Report(False, report.entries, report.head, "the newest entry is not the expected one")
-        return report
+        return check(lines, expected_head)
