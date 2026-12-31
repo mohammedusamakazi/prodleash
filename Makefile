@@ -1,5 +1,5 @@
 # Every command a contributor or CI needs.
-PY_DIRS = prodleash evals examples tests deploy
+PY_DIRS = prodleash evals examples tests deploy demo
 
 .PHONY: help demo install lint typecheck test evals results lock
 

@@ -1,0 +1,145 @@
+# Makes the demo video: the demo on a real cluster is recorded, an open voice model speaks the script, and a browser
+# draws the picture frame by frame. Nothing leaves GitHub's machine except the finished files. See demo/README.md.
+name: demo-video
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "demo/**"
+      - ".github/workflows/demo-video.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-video-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.12-trixie
+        env: {POSTGRES_PASSWORD: ci-only}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 15
+    env:
+      PRODLEASH_DATABASE_URL: postgresql://postgres:ci-only@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read versions
+        run: grep -E '^[A-Z_]+=' versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: ${{ env.KUBECTL_VERSION }}
+      - name: Start the cluster and install the dependencies
+        run: |
+          pip install -q -r requirements-dev.txt &
+          curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          sudo install kind /usr/local/bin/kind
+          kind create cluster --image "$KIND_NODE_IMAGE" --wait 120s
+          wait
+      - name: Start the demo shop
+        run: deploy/kind/up.sh
+      - name: Run the demo and keep what the approver sees
+        env:
+          DEMO_RECORD: ${{ github.workspace }}/recorded
+        run: |
+          mkdir -p "$DEMO_RECORD"
+          kubectl port-forward -n monitoring service/prometheus 9090 >/dev/null &
+          . .local/planner.env
+          python -c "import sys; sys.path.insert(0, '.'); from tests.live.test_cluster import wait_for_traffic; wait_for_traffic()"
+          python deploy/kind/demo.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: recorded
+          path: recorded
+          if-no-files-found: error
+
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read versions
+        run: grep -E '^[A-Z_]+=' versions.env >> "$GITHUB_ENV"
+      # The voice changes only with its script, so it is made again only then.
+      - uses: actions/cache@v5
+        id: voice
+        with:
+          path: demo/voice
+          key: voice-${{ env.KOKORO_MODEL_REVISION }}-${{ hashFiles('demo/narration.yaml', 'demo/narrate.py', 'demo/requirements.txt') }}
+      - uses: actions/setup-python@v6
+        if: steps.voice.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.12.16"
+          cache: pip
+          cache-dependency-path: demo/requirements.txt
+      - name: Speak the script
+        if: steps.voice.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends espeak-ng
+          pip install -q -r demo/requirements.txt
+          python demo/fetch_voice.py --revision "$KOKORO_MODEL_REVISION" --dir ~/.kokoro
+          python demo/narrate.py --model-dir ~/.kokoro --out demo/voice
+      - uses: actions/upload-artifact@v6
+        with:
+          name: voice
+          path: demo/voice
+          if-no-files-found: error
+
+  film:
+    needs: [record, voice]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with: {name: recorded, path: recorded}
+      - uses: actions/download-artifact@v7
+        with: {name: voice, path: demo/voice}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22.23.5"
+          cache: npm
+          cache-dependency-path: demo/package-lock.json
+      - name: Install the tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg fonts-inter
+          # The approval pages use the system's own font, and this machine's is hard to read.
+          mkdir -p ~/.config/fontconfig
+          for name in system-ui sans-serif; do
+            echo "<match target='pattern'><test name='family'><string>$name</string></test><edit name='family' mode='prepend' binding='strong'><string>Inter</string></edit></match>"
+          done | sed '1i <fontconfig>' | sed '$a </fontconfig>' > ~/.config/fontconfig/fonts.conf
+          fc-match system-ui | grep -i inter
+          pip install -q numpy==2.6.0 soundfile==0.14.0
+          cd demo && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+      - name: Draw every frame
+        run: |
+          python demo/timeline.py --voice demo/voice --out demo/out
+          node demo/render.mjs --recorded recorded --out demo/out
+      - name: Add the voice and the captions
+        run: |
+          python demo/assemble.py --voice demo/voice --out demo/out
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 demo/out/prodleash-demo.mp4
+          ls -l demo/out/*.mp4
+      - uses: actions/upload-artifact@v6
+        with:
+          name: prodleash-demo
+          path: |
+            demo/out/prodleash-demo.mp4
+            demo/out/prodleash-demo-readme.mp4
+            demo/out/captions.vtt
+            demo/out/transcript.md
+          if-no-files-found: error
