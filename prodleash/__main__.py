@@ -4,7 +4,8 @@ python -m prodleash decide examples/rename-database.json
 python -m prodleash plan proposal.json     reads a live cluster, see docs/live-facts.md
 python -m prodleash verify
 
-The gateway (`serve`) and the executor (`execute`) are described in docs/approvals.md.
+The gateway (`serve`) and the executor (`execute`) are described in docs/approvals.md,
+the agent connection (`mcp`) in docs/connect-an-agent.md.
 """
 
 from __future__ import annotations
@@ -139,6 +140,13 @@ def _execute(args: argparse.Namespace) -> int:
             time.sleep(2)
 
 
+def _mcp(args: argparse.Namespace) -> int:
+    from prodleash.mcp_server import connect_to_gateway, create_server
+
+    create_server(connect_to_gateway()).run("stdio")
+    return 0
+
+
 def _hash_password(args: argparse.Namespace) -> int:
     print(hash_password(getpass.getpass()))
     return 0
@@ -175,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     execute.add_argument("--targets", type=Path, default=Path("config/targets.yaml"))
     execute.add_argument("--once", action="store_true", help="stop when nothing is ready")
     execute.set_defaults(run=_execute)
+    commands.add_parser("mcp", help="connect an agent to the gateway").set_defaults(run=_mcp)
     commands.add_parser("hash-password", help="for config/access.yaml").set_defaults(run=_hash_password)
     two = commands.add_parser("verify", help="check that the audit log is intact")
     two.add_argument("--head", help="the newest hash, as recorded somewhere else")

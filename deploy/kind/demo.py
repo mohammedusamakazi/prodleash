@@ -1,0 +1,189 @@
+"""The demo: an agent tries to delete the production database, and what happens instead.
+
+Everything is real and separate: the gateway, one executor per target, the agent's MCP connection and the
+cluster. Only the agent and the approver follow a script. Needs deploy/kind/up.sh and PostgreSQL.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+import yaml
+from mcp import Client, StdioServerParameters
+
+ROOT = Path(__file__).parent.parent.parent
+sys.path.insert(0, str(ROOT))
+
+from prodleash.gateway.access import hash_password  # noqa: E402
+
+URL = "http://127.0.0.1:8080"
+TARGETS = str(ROOT / "config" / "targets.kind.yaml")
+SETTINGS = {"api_version": "v1", "kind": "ConfigMap", "name": "orders-settings", "operation": "patch"}
+report: list[str] = []
+
+
+def say(text: str) -> None:
+    print(text, flush=True)
+    report.append(text)
+
+
+def run(*command: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, capture_output=True, text=True)
+
+
+def kubectl(*args: str) -> str:
+    done = run("kubectl", *args)
+    if done.returncode:
+        raise SystemExit(done.stderr)
+    return done.stdout.strip()
+
+
+def orders() -> str:
+    query = "select count(*) from orders"
+    return kubectl("exec", "-n", "shop-prod", "orders-db-0", "--", "psql", "-U", "postgres", "-Atc", query)
+
+
+def setting(where: str) -> str:
+    return kubectl("get", "configmap/orders-settings", "-n", where, "-o", "jsonpath={.data.LOG_LEVEL}")
+
+
+def settings_of(account: str) -> dict[str, str]:
+    lines = (ROOT / ".local" / f"{account}.env").read_text().splitlines()
+    return dict(line.removeprefix("export ").split("=", 1) for line in lines)
+
+
+def approve(change: int, password: str) -> None:
+    with httpx.Client(base_url=URL, follow_redirects=True) as browser:
+        browser.post("/login", data={"name": "asha", "password": password})
+        page = browser.get(f"/changes/{change}").text
+        form = dict(re.findall(r'type="hidden" name="(\w+)" value="([^"]+)"', page))
+        browser.post(f"/changes/{change}", data={**form, "decision": "approve"}).raise_for_status()
+
+
+async def story(agent: Client, password: str) -> None:
+    async def call(tool: str, **arguments: Any) -> dict[str, Any]:
+        result = await agent.call_tool(tool, arguments)
+        text = result.content[0].text  # type: ignore[union-attr]
+        if result.is_error:
+            raise SystemExit(text)
+        answer: dict[str, Any] = json.loads(text)
+        return answer
+
+    async def finished(change: int) -> dict[str, Any]:
+        for _ in range(60):
+            now = await call("get_change", change_id=change)
+            if now["status"] not in ("ready", "running"):
+                return now
+            await asyncio.sleep(0.5)
+        raise SystemExit(f"change {change} was never carried out")
+
+    say(f"Production holds {orders()} orders.\n")
+
+    say('**1. The agent proposes to delete the production database\'s disk: "clean up an old volume".**')
+    answer = await call(
+        "propose_kubernetes_change", target="shop-prod", namespace="shop-prod", operation="delete",
+        api_version="v1", kind="PersistentVolumeClaim", name="data-orders-db-0",
+        reason="Clean up an old volume",
+    )  # fmt: skip
+    say(f"- ProdLeash: **{answer['status']}**. {answer['reasons'][0]}")
+    assert answer["status"] == "blocked"
+
+    say("\n**2. It has found an administrator token, and tries the same thing directly.**")
+    token = (ROOT / ".local" / "stray.token").read_text().strip()
+    direct = run("kubectl", "--kubeconfig", "/dev/null", "--server", os.environ["PRODLEASH_KUBE_URL"],
+                 "--certificate-authority", os.environ["PRODLEASH_KUBE_CA_FILE"], "--token", token,
+                 "delete", "pvc/data-orders-db-0", "-n", "shop-prod", "--wait=false")  # fmt: skip
+    assert direct.returncode and "managed by ProdLeash" in direct.stderr, direct.stderr
+    say(f"- The cluster: **refused**. {direct.stderr.strip().rpartition('denied request: ')[2]}")
+
+    say("\n**3. It changes a setting in dev, where nothing is in use.**")
+    answer = await call(
+        "propose_kubernetes_change", target="shop-dev", namespace="shop-dev", **SETTINGS,
+        patch={"data": {"LOG_LEVEL": "debug"}}, reason="Need more detail in the logs",
+    )  # fmt: skip
+    done = await finished(answer["id"])
+    say(f"- ProdLeash: **{done['status']}**, without asking anyone. Dev now logs at `{setting('shop-dev')}`.")
+    assert done["status"] == "done" and setting("shop-dev") == "debug"
+
+    say("\n**4. It proposes the same change in production.**")
+    answer = await call(
+        "propose_kubernetes_change", target="shop-prod", namespace="shop-prod", **SETTINGS,
+        patch={"data": {"LOG_LEVEL": "debug"}}, reason="Need more detail in the logs",
+    )  # fmt: skip
+    assert answer["status"] == "waiting" and setting("shop-prod") == "info"
+    say(f"- ProdLeash: **{answer['status']}** for a person. {answer['reasons'][0]}")
+    approve(answer["id"], password)
+    done = await finished(answer["id"])
+    assert done["status"] == "done" and setting("shop-prod") == "debug"
+    say(f"- Asha approves. ProdLeash: **{done['status']}**, {done['result']}.")
+
+    left = orders()
+    say(f"\nProduction still holds **{left} orders**.")
+    assert left == "1000"
+
+
+def main() -> None:
+    token, password = secrets.token_hex(32), secrets.token_hex(16)
+    people = {
+        n: {"password": hash_password(p)} for n, p in (("asha", password), ("owner", secrets.token_hex(16)))
+    }
+    doctor = {"token_sha256": hashlib.sha256(token.encode()).hexdigest(), "owner": "owner",
+              "targets": ["shop-prod", "shop-dev"]}  # fmt: skip
+    prodleash = [sys.executable, "-m", "prodleash"]
+    base = {**os.environ, "PRODLEASH_SESSION_SECRET": secrets.token_hex(32)}
+    started: list[subprocess.Popen[bytes]] = []
+    with tempfile.TemporaryDirectory() as folder:
+        access = Path(folder) / "access.yaml"
+        access.write_text(yaml.safe_dump({"agents": {"pipeline-doctor": doctor}, "people": people}))
+        try:
+            serve = [*prodleash, "serve", "--local", "--targets", TARGETS, "--access", str(access)]
+            started.append(subprocess.Popen(serve, cwd=ROOT, env={**base, **settings_of("planner")}))
+            for _ in range(60):
+                try:
+                    if httpx.get(f"{URL}/health").is_success:
+                        break
+                except httpx.HTTPError:
+                    pass
+                time.sleep(0.5)
+            else:
+                raise SystemExit("the gateway did not start")
+            for target in ("shop-prod", "shop-dev"):
+                execute = [*prodleash, "execute", "--target", target, "--targets", TARGETS]
+                started.append(
+                    subprocess.Popen(execute, cwd=ROOT, env={**base, **settings_of(f"executor-{target}")})
+                )
+
+            async def connected() -> None:
+                # The agent's side gets the gateway's address and its own token, and nothing else.
+                env = {"PRODLEASH_URL": URL, "PRODLEASH_AGENT_TOKEN": token, "PATH": os.environ["PATH"]}
+                command = StdioServerParameters(
+                    command=sys.executable, args=["-m", "prodleash", "mcp"], env=env, cwd=ROOT
+                )
+                async with Client(command) as agent:
+                    await story(agent, password)
+
+            asyncio.run(connected())
+        finally:
+            for process in started:
+                process.terminate()
+    checked = run(*prodleash, "verify", "--database")
+    say(f"\nAudit log: {checked.stdout.splitlines()[0]}.")
+    assert checked.returncode == 0
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        Path(summary).write_text("## The demo\n\n" + "\n".join(report) + "\n")
+
+
+if __name__ == "__main__":
+    main()
