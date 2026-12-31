@@ -18,7 +18,8 @@ then allows it, asks a person, or blocks it. Afterwards it watches, and undoes w
 
 https://github.com/user-attachments/assets/36de4ec4-252b-48ec-a49a-6cc2f072821b
 
-Two and a half minutes, recorded from a real run. The voice is computer-made. [How it was made, and what is scripted](demo/README.md)
+Two and a half minutes, recorded from a real run. The voice is computer-made.
+[Full quality](https://github.com/mohammedusamakazi/prodleash/releases/download/v0.1.0/prodleash-demo.mp4) · [captions](https://github.com/mohammedusamakazi/prodleash/releases/download/v0.1.0/captions.vtt) · [transcript](https://github.com/mohammedusamakazi/prodleash/releases/download/v0.1.0/transcript.md) · [how it was made, and what is scripted](demo/README.md)
 
 CI runs this on every change, on a [real cluster](.github/workflows/cluster.yml) with a real PostgreSQL holding 1000
 orders. The agent and the approver follow a [script](deploy/kind/demo.py); everything else is the real thing.
@@ -143,7 +144,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 | 2 | Live facts, agent connection (MCP), approvals, executor | Done for Kubernetes |
 | 3 | [Verification and undo](docs/verify-and-undo.md), [earned autonomy](docs/earned-autonomy.md) | Done for Kubernetes, except approving in Slack |
 | 4 | [Pipeline Doctor](examples/pipeline_doctor), a demo agent | Works in shadow mode. With a [small open model](examples/pipeline_doctor/README.md#how-a-real-model-did) it found 15 of 17 causes, and ProdLeash blocked two bad fixes |
-| 5 | Packaging and demo video | Planned |
+| 5 | Demo video, first release, Helm chart | Video and [v0.1.0](https://github.com/mohammedusamakazi/prodleash/releases/tag/v0.1.0) done; Helm chart planned |
 
 Found a way past it? See [SECURITY.md](SECURITY.md).
 
