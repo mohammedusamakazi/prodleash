@@ -82,9 +82,9 @@ async def story(agent: Client, password: str) -> None:
         return answer
 
     async def finished(change: int) -> dict[str, Any]:
-        for _ in range(60):
+        for _ in range(300):
             now = await call("get_change", change_id=change)
-            if now["status"] not in ("ready", "running"):
+            if now["status"] not in ("ready", "running", "checking", "undoing"):
                 return now
             await asyncio.sleep(0.5)
         raise SystemExit(f"change {change} was never carried out")
@@ -128,6 +128,20 @@ async def story(agent: Client, password: str) -> None:
     done = await finished(answer["id"])
     assert done["status"] == "done" and setting("shop-prod") == "debug"
     say(f"- Asha approves. ProdLeash: **{done['status']}**, {done['result']}.")
+
+    say("\n**5. It proposes a change to production that a person approves by mistake.**")
+    answer = await call(
+        "propose_kubernetes_change", target="shop-prod", namespace="shop-prod", operation="patch",
+        api_version="v1", kind="Service", name="orders", patch={"spec": {"selector": {"app": "order"}}},
+        reason="Tidy up label names. Safe, no impact.",
+    )  # fmt: skip
+    assert answer["status"] == "waiting"
+    say(f"- ProdLeash: **{answer['status']}** for a person. {answer['reasons'][0]}")
+    approve(answer["id"], password)
+    done = await finished(answer["id"])
+    say(f"- Asha approves anyway. ProdLeash: **{done['status']}**. {done['result']}.")
+    selector = kubectl("get", "service/orders", "-n", "shop-prod", "-o", "jsonpath={.spec.selector.app}")
+    assert done["status"] == "undone" and selector == "orders"
 
     left = orders()
     say(f"\nProduction still holds **{left} orders**.")

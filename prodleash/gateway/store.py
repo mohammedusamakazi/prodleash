@@ -33,12 +33,17 @@ create table if not exists changes (
   outcome     text not null,
   policy      text not null,
   seal        text not null,
-  status      text not null check (status in
-    ('blocked', 'waiting', 'ready', 'running', 'done', 'rejected', 'expired', 'void', 'failed', 'unclear')),
+  status      text not null,
   result      text not null default ''
 );
-create unique index if not exists one_open_change_per_object on changes (object)
-  where status in ('waiting', 'ready', 'running');
+alter table changes drop constraint if exists changes_status_check;
+alter table changes add constraint changes_status_check check (status in (
+  'blocked', 'waiting', 'ready', 'rejected', 'expired', 'void',
+  'running', 'checking', 'undoing',
+  'done', 'verified', 'undone', 'escalated', 'failed', 'unclear'));
+drop index if exists one_open_change_per_object;
+create unique index one_open_change_per_object on changes (object)
+  where status in ('waiting', 'ready', 'running', 'checking', 'undoing');
 create table if not exists approvals (
   change_id bigint not null references changes,
   person    text not null,

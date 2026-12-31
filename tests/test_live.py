@@ -1,6 +1,7 @@
 """Planning against a fake cluster: what is asked for, what is found, and what is refused."""
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -46,6 +47,7 @@ class Cluster:
         self.writable = False  # only the executor's tests turn this on
         self.write_status = 200
         self.writes: list[tuple[str, str]] = []
+        self.after_write: Callable[[], None] = lambda: None  # how the rest of the cluster reacts
         self.requests: list[httpx.Request] = []
         self.rates: dict[str, float] = {}
 
@@ -92,22 +94,27 @@ class Cluster:
         if self.write_status != 200:
             return httpx.Response(self.write_status, json={"message": "no"})
         if request.method == "POST":
-            self.objects.append(body)
-            return httpx.Response(201, json=body)
+            made = {**body, "metadata": {**body["metadata"], "uid": "made", "resourceVersion": "1"}}
+            self.objects.append(made)
+            answer = httpx.Response(201, json=made)
+            self.after_write()
+            return answer
         old = next(
             o
             for o in found
             if [o["metadata"]["name"]] == name and o["metadata"].get("namespace") == namespace
         )
         exactly = body["preconditions"] if request.method == "DELETE" else body["metadata"]
-        if any(old["metadata"][k] != exactly[k] for k in ("uid", "resourceVersion")):
+        if any(old["metadata"][k] != v for k, v in exactly.items() if k in ("uid", "resourceVersion")):
             return httpx.Response(409, json={"message": "conflict"})
         self.objects.remove(old)
         if request.method == "PATCH":
             new = merge_patch(old, body)
             new["metadata"]["resourceVersion"] += "1"
             self.objects.append(new)
-        return httpx.Response(200, json={})
+        answer = httpx.Response(200, json=new if request.method == "PATCH" else {})
+        self.after_write()  # after the answer, because others react to the change and not before it
+        return answer
 
     def clients(self) -> tuple[KubeApi, Traffic]:
         api = KubeApi(httpx.Client(base_url="https://kube", transport=httpx.MockTransport(self)))

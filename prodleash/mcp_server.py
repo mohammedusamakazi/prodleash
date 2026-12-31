@@ -19,6 +19,9 @@ ProdLeash decides whether a change to production may happen. You propose; it rea
 - status "blocked": do not try the same thing another way. Tell your user what was blocked and why.
 - status "waiting": a person has to approve. Tell your user, and check later with get_change.
 - status "ready": it will be carried out shortly. Check with get_change.
+- status "running", "checking" or "undoing": still in progress. Check again shortly.
+- status "undone": it made something worse and was taken back. Do not propose it again; tell your user.
+- status "escalated" or "failed": a person has to look. Do not try to repair it yourself.
 - status "void" or "expired": the approval no longer counts. Look at the current state before proposing again.
 - status "unclear": it may or may not have happened. Do not repeat it; tell your user.
 """

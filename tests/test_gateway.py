@@ -3,7 +3,7 @@
 import hashlib
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -48,6 +48,7 @@ class Desk:
         self.gateway = Gateway(self.store, ACCESS, TARGETS, *fake.clients())
         self.app = create_app(self.gateway, Sessions("s" * 32), secure_cookie=False)
         self.agent = TestClient(self.app)
+        self.tick: Callable[[float], None] = lambda now: None  # called as time passes
 
     def propose(self, agent: str = "doctor", **body: Any) -> dict[str, Any]:
         response = self.send(agent, **body)
@@ -77,7 +78,16 @@ class Desk:
         return client.post(f"/changes/{change}", data=data, follow_redirects=False).status_code
 
     def execute(self, target: str = "shop") -> str | None:
-        done = Executor(self.store, target, TARGETS[target], *self.cluster.clients()).run_next()
+        now = [0.0]
+
+        def sleep(seconds: float) -> None:
+            now[0] += seconds
+            self.tick(now[0])
+
+        clients = self.cluster.clients()
+        executor = Executor(self.store, target, TARGETS[target], *clients, clock=lambda: now[0], sleep=sleep)
+        done = executor.run_next()
+        self.waited, self.explanation = now[0], done[2] if done else ""
         return done[1] if done else None
 
     def status(self, change: int) -> str:
@@ -106,11 +116,11 @@ def test_one_approval_carries_out_exactly_the_change(desk: Desk) -> None:
     assert (change["status"], change["impact"]) == ("waiting", "I2")
     assert desk.execute() is None
     assert desk.answer("asha", change["id"]) == 303
-    assert desk.execute() == "done"
+    assert desk.execute() == "verified"
     assert desk.execute() is None
     assert desk.cluster.writes == [("PATCH", "/api/v1/namespaces/shop/services/orders")]
     events = [r[0] for r in desk.sql("select line::jsonb ->> 'event' from audit order by seq")]
-    assert events == ["proposed", "approved", "started", "done"]
+    assert events == ["proposed", "approved", "started", "checking", "verified"]
 
 
 def test_a_blocked_change_cannot_be_approved_even_by_editing_the_database(desk: Desk) -> None:
@@ -139,7 +149,7 @@ def test_two_approvals_means_two_people(desk: Desk) -> None:
     desk.answer("asha", change["id"])
     assert desk.status(change["id"]) == "waiting"
     desk.answer("ben", change["id"])
-    assert desk.execute() == "done"
+    assert desk.execute() == "verified"
 
 
 def test_the_agents_owner_cannot_approve_but_can_reject(desk: Desk) -> None:
@@ -209,7 +219,7 @@ def test_two_executors_do_not_run_the_same_change(desk: Desk) -> None:
     desk.answer("asha", change["id"])
     with ThreadPoolExecutor(4) as pool:
         results = list(pool.map(lambda _: desk.execute(), range(4)))
-    assert sorted(r for r in results if r) == ["done"]
+    assert sorted(r for r in results if r) == ["verified"]
     assert len(desk.cluster.writes) == 1
 
 
