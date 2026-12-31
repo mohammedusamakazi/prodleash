@@ -17,7 +17,8 @@ sequenceDiagram
     E->>G: Void, propose again
   else unchanged
     E->>K: Write, only if still this version
-    E->>G: Done
+    E->>K: Watch health, undo if worse
+    E->>G: Verified, undone or escalated
   end
 ```
 
@@ -47,7 +48,6 @@ production and checks that it still cannot delete the database's disk.
 - The lock covers service accounts. People keep their normal access, which is also the way in if ProdLeash is down.
 - More than five changes an hour by one agent to one target need a person. There is no deeper analysis yet of whether
   several small changes add up to a large one.
-- An applied change is not yet checked for health or undone. That is phase 3.
 
 ## Run it
 Each part is one command, configured by environment variables. `deploy/kind/up.sh` writes the cluster settings for both.

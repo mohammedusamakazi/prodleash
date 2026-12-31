@@ -47,5 +47,5 @@
   <button name="decision" value="reject">Reject</button>
 </form>
 {% elif c.status == "blocked" %}<p class="stop">Blocked. This cannot be approved here. A person can still do it through the usual route.</p>{% endif %}
-<p class="muted">Seal {{ c.seal[:16] }}. An approval covers this exact change and nothing else.</p>
+<p class="muted">Seal {{ c.seal[:16] }}. An approval covers this exact change and nothing else. If it makes something worse, it is taken back where possible.</p>
 {% endblock %}

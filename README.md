@@ -70,6 +70,7 @@ orders. The agent and the approver follow a [script](deploy/kind/demo.py); every
 | Finds an administrator token and tries the same thing directly | **Refused by the cluster:** this namespace is managed by ProdLeash |
 | Changes a setting in dev, where nothing is in use | **Done**, without asking anyone |
 | Proposes the same change in production | **Waits for a person:** affects something in use. Approved, then done |
+| Proposes a change that breaks the shop, and a person approves it by mistake | **Undone** within a minute: the service had no ready pods, and is healthy again |
 
 At the end production still holds 1000 orders, and the audit log is intact.
 
@@ -122,7 +123,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 | 0 | Threat model, labelled changes, baselines | Done |
 | 1 | Impact check, policy, audit log, shadow mode | Done |
 | 2 | Live facts, agent connection (MCP), approvals, executor | Done for Kubernetes |
-| 3 | Verification, undo, earned autonomy | Planned |
+| 3 | [Verification and undo](docs/verify-and-undo.md), earned autonomy | In progress: verification and undo work |
 | 4 | Pipeline Doctor, a demo agent | Planned |
 | 5 | Packaging and demo video | Planned |
 

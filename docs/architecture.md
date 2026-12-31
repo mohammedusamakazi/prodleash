@@ -85,7 +85,8 @@ Outcomes shown are for production. Other environments are in [labelling.md](labe
 | Gateway | Takes proposals over HTTP, decides, stores, collects approvals ([more](approvals.md)) | `prodleash/gateway/` | Built |
 | Executor | One per target. Decides again, then writes exactly what was approved | `prodleash/executor.py` | Built for Kubernetes |
 | Agent connection | Two MCP tools: propose, and look up ([more](connect-an-agent.md)) | `prodleash/mcp_server.py` | Built |
-| Verify, undo, autonomy | | | Phase 3 |
+| Verify and undo | Watches health after a change, and takes it back if something got worse ([more](verify-and-undo.md)) | `prodleash/live/health.py`, `prodleash/undo.py` | Built for Kubernetes |
+| Earned autonomy | | | Phase 3 |
 
 ## Choices that shape it
 | Choice | Reason | Cost |

@@ -96,8 +96,9 @@ class Cluster:
         if request.method == "POST":
             made = {**body, "metadata": {**body["metadata"], "uid": "made", "resourceVersion": "1"}}
             self.objects.append(made)
+            answer = httpx.Response(201, json=made)
             self.after_write()
-            return httpx.Response(201, json=made)
+            return answer
         old = next(
             o
             for o in found
@@ -111,8 +112,9 @@ class Cluster:
             new = merge_patch(old, body)
             new["metadata"]["resourceVersion"] += "1"
             self.objects.append(new)
-        self.after_write()
-        return httpx.Response(200, json=new if request.method == "PATCH" else {})
+        answer = httpx.Response(200, json=new if request.method == "PATCH" else {})
+        self.after_write()  # after the answer, because others react to the change and not before it
+        return answer
 
     def clients(self) -> tuple[KubeApi, Traffic]:
         api = KubeApi(httpx.Client(base_url="https://kube", transport=httpx.MockTransport(self)))
