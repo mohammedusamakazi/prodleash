@@ -57,9 +57,10 @@ scenes:
       And every step is in a log that shows if someone edits it.
   - id: model
     text: >
-      Then we tried a real AI model, and hid a trap in a build log.
-      The model fell for it. Its solution was to destroy the infrastructure.
-      It had no tool to do that with, and a person got the build instead.
+      Then we gave a real AI model seventeen broken builds.
+      It found the right cause for fifteen.
+      But one of its repairs made a failing test accept a wrong price.
+      ProdLeash blocked it.
   - id: close
     text: >
       ProdLeash is early, and open source.

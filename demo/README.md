@@ -14,7 +14,7 @@ The video is built by GitHub Actions ([demo-video.yml](../.github/workflows/demo
 - **Real:** the Kubernetes cluster, the database with its 1,000 orders, the decisions, the approval pages, the refusal message and the number of seconds until the undo.
 - **Scripted:** the agent's requests and the approver's clicks. They are the same on every run.
 - **Shortened:** waiting time. The pointer on the page is drawn; the approval behind it went through the same form.
-- **From another run:** the answer of the small model `qwen3:1.7b`. It comes from the [Pipeline Doctor scores](../examples/pipeline_doctor/README.md#how-a-real-model-did).
+- **From another run:** the scores and the bad repair of the open model `qwen3:8b`. They come from the [Pipeline Doctor scores](../examples/pipeline_doctor/README.md#how-a-real-model-did).
 - **The voice is computer-made.**
 
 ## Change it
