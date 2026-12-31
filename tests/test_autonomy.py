@@ -51,7 +51,8 @@ def press(desk: Desk, person: str, action: str = ACTION, environment: str = "pro
         r'<form method="post" action="/trust">.*?</form>', client.get("/trust").text, re.S
     ):
         data = dict(re.findall(r'name="(\w+)" value="([^"]*)"', form))
-        if (data["agent"], data["action"], data["environment"]) == ("doctor", action, environment):
+        wanted = {"agent": "doctor", "version": "1", "action": action, "environment": environment}
+        if wanted.items() <= data.items():
             return client.post("/trust", data=data, follow_redirects=False).status_code
     return 0
 
