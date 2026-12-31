@@ -52,6 +52,8 @@ def test_a_proposal_reaches_the_gateway_and_the_answer_comes_back() -> None:
     ("failure", "message"),
     [
         (httpx.ReadTimeout("slow"), "do not send it again"),
+        (httpx.RemoteProtocolError("dropped"), "do not send it again"),
+        (httpx.ReadError("reset"), "do not send it again"),
         (httpx.ConnectError("down"), "nothing was changed"),
     ],
 )

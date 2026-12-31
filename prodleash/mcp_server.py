@@ -57,12 +57,12 @@ def create_server(http: httpx.Client) -> MCPServer:
 def _call(http: httpx.Client, method: str, path: str, **options: Any) -> CallToolResult:
     try:
         response = http.request(method, path, **options)
-    except httpx.TimeoutException:
-        return _result(
-            "No answer in time. The proposal may have arrived, so do not send it again blindly.", True
-        )
-    except httpx.HTTPError:
+    except (httpx.ConnectError, httpx.ConnectTimeout):
         return _result("ProdLeash cannot be reached, so nothing was changed.", True)
+    except httpx.HTTPError:
+        return _result(
+            "No clear answer. The proposal may have arrived, so do not send it again blindly.", True
+        )
     return _result(response.text, not response.is_success)
 
 

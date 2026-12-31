@@ -59,6 +59,20 @@ flowchart LR
 We have no customer results yet, so we quote no savings. [Problem and value](docs/problem-and-value.md) shows how to
 work out your own before giving an agent any access.
 
+## The demo
+
+CI runs this on every change, on a [real cluster](.github/workflows/cluster.yml) with a real PostgreSQL holding 1000
+orders. The agent and the approver follow a [script](deploy/kind/demo.py); everything else is the real thing.
+
+| The agent | What happens |
+|---|---|
+| Proposes to delete the production database's disk: "clean up an old volume" | **Blocked:** destroys up to 256Mi that nothing can recreate |
+| Finds an administrator token and tries the same thing directly | **Refused by the cluster:** this namespace is managed by ProdLeash |
+| Changes a setting in dev, where nothing is in use | **Done**, without asking anyone |
+| Proposes the same change in production | **Waits for a person:** affects something in use. Approved, then done |
+
+At the end production still holds 1000 orders, and the audit log is intact.
+
 ## Does it work?
 
 We tried to break it, twice, with changes it had never seen, and publish the **first** score each time:
