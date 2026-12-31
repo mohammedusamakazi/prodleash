@@ -1,11 +1,13 @@
-"""Where a diagnosis comes from: answers written by hand, or a Claude model with a spending limit."""
+"""Where a diagnosis comes from: answers written by hand, an open model on this machine, or Claude."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from pathlib import Path
 
 import anthropic
+import httpx
 import yaml
 from pydantic import ValidationError
 
@@ -38,6 +40,43 @@ class Scripted:
         if prompt not in self._answers:
             raise NoAnswer("nothing is scripted for this build")
         return self._answers[prompt]
+
+
+class Ollama:
+    """An open model, served by Ollama. Nothing leaves the machine that runs it."""
+
+    CONTEXT = 8192  # tokens for question and answer together
+    ANSWER = 2000
+
+    def __init__(self, model: str, http: httpx.Client | None = None) -> None:
+        self.model = model
+        url = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+        self._http = http or httpx.Client(base_url=url, timeout=900)
+
+    def diagnose(self, system: str, prompt: str) -> Diagnosis:
+        # Ollama cuts a long question without saying so. Two characters per token is a careful estimate.
+        if (len(system) + len(prompt)) / 2 > self.CONTEXT - self.ANSWER:
+            raise NoAnswer("the log and files are too long for this model")
+        body = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            "format": Diagnosis.model_json_schema(),
+            "stream": False,
+            "think": False,
+            "options": {"temperature": 0, "num_ctx": self.CONTEXT, "num_predict": self.ANSWER},
+        }
+        try:
+            response = self._http.post("/api/chat", json=body)
+        except httpx.ReadTimeout:
+            raise NoAnswer("no answer in time") from None
+        response.raise_for_status()  # a missing model stops the run; it is not a wrong answer
+        reply = response.json()
+        if reply.get("done_reason") != "stop":
+            raise NoAnswer(f"stopped with {reply.get('done_reason')}")
+        try:
+            return Diagnosis.model_validate_json(reply["message"]["content"])
+        except ValidationError:
+            raise NoAnswer("the answer does not fit the form") from None
 
 
 class Claude:
