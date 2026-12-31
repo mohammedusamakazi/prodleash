@@ -61,7 +61,7 @@ class Gateway:
             db.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", (proposal.agent,))
             recent = db.execute(
                 "select count(*) as n from changes where agent = %s and target = %s"
-                " and status in ('ready', 'running', 'done', 'unclear')"
+                " and status not in ('blocked', 'waiting', 'rejected', 'expired', 'void', 'failed')"
                 " and created_at > now() - interval '1 hour'",
                 (proposal.agent, proposal.target),
             ).fetchone()

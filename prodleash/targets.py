@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from prodleash.change import Strict
 from prodleash.impact import Environment
@@ -16,6 +16,8 @@ class Target(Strict):
     environment: Environment
     namespaces: tuple[str, ...] = ()
     cluster_wide: bool = False  # may this target change objects that belong to no namespace?
+    soak_seconds: int = Field(default=30, ge=5, le=120)  # how long things must stay healthy after a change
+    check_seconds: int = Field(default=120, ge=10, le=240)  # how long a change may take to become healthy
     recreatable: dict[str, str] = {}  # "namespace/claim": what recreates its data
 
     @model_validator(mode="after")

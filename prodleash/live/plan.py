@@ -53,6 +53,7 @@ class Plan:
     facts: Facts
     environment: Environment
     reaches: tuple[str, ...]  # what it touches outside its target; such a change is judged as production
+    affected: tuple[Ref, ...]  # the object itself and everything that may notice
     live_version: str | None  # uid and resourceVersion the plan was made against; None for a new object
 
 
@@ -118,7 +119,15 @@ def make_plan(proposal: Proposal, target: Target, api: KubeApi, traffic: Traffic
     change = KubernetesChange(operation=p.operation, object=named, before=before, after=after)
     meta = (live or {}).get("metadata") or {}
     version = f"{meta['uid']}/{meta['resourceVersion']}" if live is not None else None
-    return Plan(change, facts, environment, tuple(f"{r} in {r.namespace}" for r in sorted(outside)), version)
+    start = Ref(p.kind, namespace or "", p.name)
+    return Plan(
+        change=change,
+        facts=facts,
+        environment=environment,
+        reaches=tuple(f"{r} in {r.namespace}" for r in sorted(outside)),
+        affected=tuple(sorted({start, *affected, *outside})),
+        live_version=version,
+    )
 
 
 def _bookkeeping(body: dict[str, Any]) -> list[str]:

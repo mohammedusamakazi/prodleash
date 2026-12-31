@@ -3,8 +3,12 @@ targets:
   shop-prod:
     environment: prod
     namespaces: [shop-prod]
+    soak_seconds: 10
+    check_seconds: 45
   shop-dev:
     environment: dev
     namespaces: [shop-dev]
+    soak_seconds: 10
+    check_seconds: 45
     recreatable:
       shop-dev/data-orders-db-0: the seed job

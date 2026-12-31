@@ -2,10 +2,14 @@
 
 It does not take the gateway's word: it plans and decides again, and stops if the answer has become stricter
 or the object has changed. The write names the exact version that was checked, so nothing can slip in between.
+
+Then it watches. If something that was healthy before gets worse, it takes the change back.
 """
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,10 +17,15 @@ from prodleash.gateway.service import NEEDED, seal
 from prodleash.gateway.store import Row, Store, expire, record
 from prodleash.impact import Environment, Outcome
 from prodleash.live.api import ApiError, KubeApi
+from prodleash.live.graph import Ref
+from prodleash.live.health import Baseline, Reading, baseline, compare
 from prodleash.live.plan import Plan, Proposal, Refused, make_plan
 from prodleash.live.traffic import Traffic
 from prodleash.policy import POLICY_VERSION, decide
 from prodleash.targets import Target
+from prodleash.undo import Applied, CannotUndo
+
+DOWN_SECONDS = 10  # long enough not to be a hiccup
 
 
 class Void(RuntimeError):
@@ -30,6 +39,8 @@ class Executor:
     target: Target
     api: KubeApi
     traffic: Traffic
+    clock: Callable[[], float] = time.monotonic
+    sleep: Callable[[float], None] = time.sleep
 
     def run_next(self) -> tuple[int, str, str] | None:
         """Handles one ready change. Returns (id, status, explanation), or None if there is nothing to do."""
@@ -42,26 +53,88 @@ class Executor:
         except (Void, Refused, ApiError) as reason:
             return self._finish(row, "void", str(reason))
         try:
-            write(self.api, proposal, plan)
+            healthy = baseline(self._watched(proposal, plan), self.api, self.traffic)
+        except ApiError as error:
+            return self._finish(row, "void", f"the health before the change could not be read ({error})")
+        try:
+            after = write(self.api, proposal, plan)
         except ApiError as error:
             if error.status == 409:
                 return self._finish(row, "void", "the object changed at the last moment")
             # Without a clear answer the change may or may not have happened, so it is never repeated.
             unclear = error.status == 0 or error.status >= 500
             return self._finish(row, "unclear" if unclear else "failed", str(error))
-        return self._finish(row, "done", "applied exactly as approved")
+        applied = Applied(proposal, plan.change.before, after)
+        self._progress(row, "checking", "applied exactly as approved")
+        return self._finish(row, *self._follow_up(row, applied, healthy))
+
+    @staticmethod
+    def _watched(proposal: Proposal, plan: Plan) -> list[Ref]:
+        """What must stay healthy. An object that is being deleted is supposed to go away."""
+        gone = proposal.operation == "delete"
+        return [r for r in plan.affected if not (gone and (r.kind, r.name) == (proposal.kind, proposal.name))]
+
+    def _follow_up(self, row: Row, applied: Applied, healthy: Baseline) -> tuple[str, str]:
+        if not healthy:
+            return "done", "applied exactly as approved; there was nothing to check"
+        verdict = self._watch(healthy)
+        if verdict.unknown and not verdict.worse:
+            return "escalated", f"applied, but its health is not known: {'; '.join(verdict.unknown)}"
+        if not verdict.worse:
+            if applied.proposal.kind == "ConfigMap":
+                return "done", "applied, and nothing got worse; pods may read it only when they restart"
+            return "verified", "applied, and everything that was healthy still is"
+        problem = "; ".join(verdict.worse)
+        self._progress(row, "undoing", problem)
+        try:
+            applied.undo(self.api)
+        except CannotUndo as reason:
+            return "escalated", f"{problem}. Not undone: {reason}"
+        verdict = self._watch(healthy)
+        if verdict.worse or verdict.unknown:
+            still = "; ".join(verdict.worse + verdict.unknown)
+            return "escalated", f"{problem}. Undone, but not healthy again: {still}"
+        return "undone", f"{problem}. Undone, and healthy again"
+
+    def _watch(self, healthy: Baseline) -> Reading:
+        """Returns once all is well for long enough, or clearly is not."""
+        start = up_since = self.clock()
+        good_since: float | None = start
+        while True:
+            reading, now = compare(healthy, self.api, self.traffic), self.clock()
+            if reading.worse or reading.unknown:
+                good_since = None
+            elif good_since is None:
+                good_since = now
+            if not reading.down:
+                up_since = now
+            if good_since is not None and now - good_since >= self.target.soak_seconds:
+                return reading
+            if now - up_since >= DOWN_SECONDS:
+                return reading  # no need to wait while a service is down
+            if good_since is None and now - start >= self.target.check_seconds:
+                return reading
+            self.sleep(2)
 
     def _claim(self) -> tuple[Row, list[Row]] | None:
         with self.store.transaction() as db:
+            # One change at a time per target. Otherwise a problem could be blamed on the wrong one.
+            db.execute("select pg_advisory_xact_lock(hashtextextended(%s, 1))", (self.target_name,))
             expire(db)
             lost = db.execute(
                 "update changes set status = 'unclear', result = 'the executor stopped half-way'"
-                " where target = %s and status = 'running' and started_at < now() - interval '10 minutes'"
-                " returning id",
+                " where target = %s and status in ('running', 'checking', 'undoing')"
+                " and started_at < now() - interval '10 minutes' returning id",
                 (self.target_name,),
             ).fetchall()
             for item in lost:
                 record(db, "unclear", {"change": item["id"], "result": "the executor stopped half-way"})
+            busy = db.execute(
+                "select 1 from changes where target = %s and status in ('running', 'checking', 'undoing')",
+                (self.target_name,),
+            ).fetchone()
+            if busy:
+                return None
             row = db.execute(
                 "update changes set status = 'running', started_at = now() where id = ("
                 " select id from changes where target = %s and status = 'ready' order by id limit 1"
@@ -99,6 +172,14 @@ class Executor:
             raise Void(f"it needs {NEEDED[required]} approvals and has {len(people)}")
         return proposal, plan
 
+    def _progress(self, row: Row, status: str, result: str) -> None:
+        with self.store.transaction() as db:
+            db.execute(
+                "update changes set status = %s, result = %s, started_at = now() where id = %s",
+                (status, result, row["id"]),
+            )
+            record(db, status, {"change": row["id"], "seal": row["seal"], "result": result})
+
     def _finish(self, row: Row, status: str, result: str) -> tuple[int, str, str]:
         with self.store.transaction() as db:
             db.execute(
@@ -108,18 +189,18 @@ class Executor:
         return row["id"], status, result
 
 
-def write(api: KubeApi, proposal: Proposal, plan: Plan) -> None:
+def write(api: KubeApi, proposal: Proposal, plan: Plan) -> dict[str, Any] | None:
+    """Makes the change, and returns the object as it is now."""
     p = proposal
     if p.operation == "create":
-        api._send("POST", api.path(p.api_version, p.kind, p.namespace), json=p.manifest)
-        return
+        return api._send("POST", api.path(p.api_version, p.kind, p.namespace), json=p.manifest)
     assert plan.live_version
     uid, _, version = plan.live_version.partition("/")
     path = api.path(p.api_version, p.kind, p.namespace, p.name)
     exactly = {"uid": uid, "resourceVersion": version}
     if p.operation == "delete":
         api._send("DELETE", path, json={"preconditions": exactly, "propagationPolicy": "Background"})
-        return
+        return None
     patch: dict[str, Any] = dict(p.patch or {})
     patch["metadata"] = {**(patch.get("metadata") or {}), **exactly}
-    api._send("PATCH", path, json=patch, headers={"Content-Type": "application/merge-patch+json"})
+    return api._send("PATCH", path, json=patch, headers={"Content-Type": "application/merge-patch+json"})
