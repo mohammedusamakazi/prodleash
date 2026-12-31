@@ -19,7 +19,7 @@ flowchart LR
     AUD[("Audit log<br/>hash chain")]:::built
     APR["Approvals"]:::built
     EXE["Executor<br/>only holder of write access"]:::built
-    VER["Verify, undo,<br/>earned autonomy"]:::plan
+    VER["Verify, undo,<br/>earned autonomy"]:::built
   end
   AG --> MCP --> COL --> IMP --> POL
   POL -- "ask" --> APR --> EXE
@@ -86,7 +86,7 @@ Outcomes shown are for production. Other environments are in [labelling.md](labe
 | Executor | One per target. Decides again, then writes exactly what was approved | `prodleash/executor.py` | Built for Kubernetes |
 | Agent connection | Two MCP tools: propose, and look up ([more](connect-an-agent.md)) | `prodleash/mcp_server.py` | Built |
 | Verify and undo | Watches health after a change, and takes it back if something got worse ([more](verify-and-undo.md)) | `prodleash/live/health.py`, `prodleash/undo.py` | Built for Kubernetes |
-| Earned autonomy | | | Phase 3 |
+| Earned autonomy | A record per agent version, kind of change and environment, and the stop switch ([more](earned-autonomy.md)) | `prodleash/autonomy.py`, `prodleash/gateway/trust.py` | Built |
 
 ## Choices that shape it
 | Choice | Reason | Cost |
