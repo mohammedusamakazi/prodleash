@@ -63,7 +63,7 @@ function shotsOf(view, scene, doc) {
       if (!found) throw new Error("not on the page: " + what);
       r = found.getBoundingClientRect();
     }
-    const x = 50; // the page's own margin, so that no text is cut off
+    const x = 16; // with a zoom of 1.08 this shows the full width of the text
     return { t: at(scene, when), z, x, y: Math.max(0, r.y + r.height / 2 - h / 2), ring: r };
   });
 }

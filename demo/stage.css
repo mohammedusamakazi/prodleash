@@ -7,8 +7,8 @@ html,body { width:1920px; height:1080px; overflow:hidden; background:var(--navy)
 .abs { position:absolute; }
 #mark { position:absolute; left:80px; top:52px; font-weight:800; font-size:26px; display:flex; gap:14px; align-items:center; }
 #mark i { width:14px; height:14px; border-radius:50%; background:var(--mint); }
-#caption { position:absolute; left:0; right:0; bottom:46px; text-align:center; font-size:33px; line-height:1.35; font-weight:600; }
-#caption span { display:inline-block; max-width:1240px; padding:12px 28px; background:rgba(12,18,32,.88); border-radius:12px; text-wrap:balance; }
+#caption { position:absolute; left:0; right:0; bottom:46px; padding:0 340px; text-align:center; font-size:33px; line-height:1.75; font-weight:600; text-wrap:balance; }
+#caption span { padding:9px 24px; background:rgba(12,18,32,.9); border-radius:10px; -webkit-box-decoration-break:clone; box-decoration-break:clone; }
 #bar { position:absolute; left:0; bottom:0; height:5px; background:var(--mint); }
 .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:30px 34px; }
 .label { font-size:23px; font-weight:700; color:var(--soft); }
