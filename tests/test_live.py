@@ -43,6 +43,9 @@ class Cluster:
         self.objects = list(objects)
         self.forbidden: set[str] = set()
         self.dry_run_status = 200
+        self.writable = False  # only the executor's tests turn this on
+        self.write_status = 200
+        self.writes: list[tuple[str, str]] = []
         self.requests: list[httpx.Request] = []
         self.rates: dict[str, float] = {}
 
@@ -68,7 +71,9 @@ class Cluster:
             more = {"continue": str(start + 2)} if len(found) > start + 2 else {}
             return httpx.Response(200, json={"items": found[start : start + 2], "metadata": more})
         if request.method != "GET":
-            assert request.url.params["dryRun"] == "All", "a real write was sent"
+            if "dryRun" not in request.url.params:
+                assert self.writable, "a real write was sent"
+                return self._write(request, found, parts[1:], namespace)
             if self.dry_run_status != 200:
                 return httpx.Response(self.dry_run_status, json={"message": "no"})
         if request.method == "POST":
@@ -79,6 +84,36 @@ class Cluster:
                 return httpx.Response(200, json=body)
         return httpx.Response(404, json={"message": "not found"})
 
+    def _write(
+        self, request: httpx.Request, found: list[dict[str, Any]], name: list[str], namespace: str | None
+    ) -> httpx.Response:
+        self.writes.append((request.method, request.url.path))
+        body = json.loads(request.content)
+        if self.write_status != 200:
+            return httpx.Response(self.write_status, json={"message": "no"})
+        if request.method == "POST":
+            self.objects.append(body)
+            return httpx.Response(201, json=body)
+        old = next(
+            o
+            for o in found
+            if [o["metadata"]["name"]] == name and o["metadata"].get("namespace") == namespace
+        )
+        exactly = body["preconditions"] if request.method == "DELETE" else body["metadata"]
+        if any(old["metadata"][k] != exactly[k] for k in ("uid", "resourceVersion")):
+            return httpx.Response(409, json={"message": "conflict"})
+        self.objects.remove(old)
+        if request.method == "PATCH":
+            new = merge_patch(old, body)
+            new["metadata"]["resourceVersion"] += "1"
+            self.objects.append(new)
+        return httpx.Response(200, json={})
+
+    def clients(self) -> tuple[KubeApi, Traffic]:
+        api = KubeApi(httpx.Client(base_url="https://kube", transport=httpx.MockTransport(self)))
+        prometheus = httpx.Client(base_url="http://prom", transport=httpx.MockTransport(self.prometheus))
+        return api, Traffic(prometheus)
+
     def prometheus(self, request: httpx.Request) -> httpx.Response:
         query = request.url.params["query"]
         rate = next((r for name, r in self.rates.items() if f'service="{name}"' in query), None)
@@ -87,9 +122,7 @@ class Cluster:
 
     def plan(self, target: Target = SHOP, **body: Any) -> Plan:
         body = {"agent": "a", "target": "shop", "namespace": "shop", "api_version": "v1", **body}
-        api = KubeApi(httpx.Client(base_url="https://kube", transport=httpx.MockTransport(self)))
-        prometheus = httpx.Client(base_url="http://prom", transport=httpx.MockTransport(self.prometheus))
-        return make_plan(Proposal.model_validate(body), target, api, Traffic(prometheus))
+        return make_plan(Proposal.model_validate(body), target, *self.clients())
 
 
 def service(name: str, namespace: str = "shop") -> dict[str, Any]:

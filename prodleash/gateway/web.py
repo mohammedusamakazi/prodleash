@@ -1,0 +1,177 @@
+"""The gateway's web server: a small API for agents and the approvals page for people."""
+
+from __future__ import annotations
+
+import os
+import time
+from collections import defaultdict
+from pathlib import Path
+from typing import Annotated, Any
+
+import psycopg
+from fastapi import Body, Depends, FastAPI, Form, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
+
+from prodleash.gateway.access import SESSION_SECONDS, Sessions
+from prodleash.gateway.service import NEEDED, Gateway, NotAllowed
+from prodleash.gateway.store import Row, expire
+from prodleash.impact import Outcome
+from prodleash.live.api import ApiError
+from prodleash.live.plan import Refused
+
+COOKIE = "prodleash_session"
+MAX_BODY = 64 * 1024  # an approver has to be able to read it
+HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self';"
+    " frame-ancestors 'none'; base-uri 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+
+
+def create_app(gateway: Gateway, sessions: Sessions, secure_cookie: bool = True) -> FastAPI:
+    app = FastAPI(title="ProdLeash", docs_url=None, redoc_url=None, openapi_url=None)
+    pages = Jinja2Templates(directory=Path(__file__).parent / "templates")
+    failures: dict[str, list[float]] = defaultdict(list)
+
+    @app.middleware("http")
+    async def limits(request: Request, call_next: Any) -> Response:
+        size = request.headers.get("content-length", "0")
+        if "transfer-encoding" in request.headers or not size.isdigit() or int(size) > MAX_BODY:
+            return JSONResponse({"error": "request too large"}, 413)
+        response: Response = await call_next(request)
+        response.headers.update(HEADERS)
+        return response
+
+    @app.exception_handler(psycopg.OperationalError)
+    async def no_database(request: Request, error: Exception) -> Response:
+        return JSONResponse({"error": "the database is not available, so nothing was changed"}, 503)
+
+    def agent(authorization: Annotated[str, Header()] = "") -> str:
+        scheme, _, token = authorization.partition(" ")
+        name = gateway.access.agent_for(token) if scheme.lower() == "bearer" else None
+        if name is None:
+            raise HTTPException(401, "unknown agent")
+        return name
+
+    @app.get("/health")
+    def health() -> dict[str, bool]:
+        with gateway.store.transaction() as db:
+            db.execute("select 1")
+        return {"ok": True}
+
+    @app.post("/api/changes")
+    def propose(name: Annotated[str, Depends(agent)], body: Annotated[dict[str, Any], Body()]) -> Response:
+        try:
+            return JSONResponse(_for_agent(gateway.propose(name, body)), 201)
+        except ValidationError as error:
+            problems = [{"where": e["loc"], "problem": e["msg"]} for e in error.errors()]
+            return JSONResponse({"error": "not a valid proposal", "problems": problems}, 422)
+        except Refused as error:
+            return JSONResponse({"error": str(error)}, 409)
+        except ApiError as error:
+            return JSONResponse({"error": f"the cluster could not be read: {error}"}, 503)
+
+    @app.get("/api/changes/{change_id}")
+    def status(change_id: int, name: Annotated[str, Depends(agent)]) -> dict[str, Any]:
+        row = _one(change_id)
+        if row is None or row["agent"] != name:
+            raise HTTPException(404, "no such change")
+        return _for_agent(row)
+
+    def _one(change_id: int) -> Row | None:
+        with gateway.store.transaction() as db:
+            expire(db)
+            return db.execute("select * from changes where id = %s", (change_id,)).fetchone()
+
+    def person(request: Request) -> str | None:
+        name = sessions.person(request.cookies.get(COOKIE, ""))
+        return name if name in gateway.access.people else None
+
+    def page(request: Request, name: str, status_code: int = 200, **values: Any) -> HTMLResponse:
+        form = sessions.form_token(request.cookies.get(COOKIE, ""))
+        context = {"person": person(request), "form_token": form, **values}
+        return pages.TemplateResponse(request, name, context, status_code=status_code)
+
+    @app.get("/")
+    def home(request: Request) -> Response:
+        if person(request) is None:
+            return page(request, "login.html")
+        with gateway.store.transaction() as db:
+            expire(db)
+            rows = db.execute(
+                "select * from changes order by (status = 'waiting') desc, id desc limit 50"
+            ).fetchall()
+        return page(request, "list.html", rows=rows)
+
+    @app.post("/login")
+    def login(request: Request, name: Annotated[str, Form()], password: Annotated[str, Form()]) -> Response:
+        recent = [t for t in failures[name] if t > time.monotonic() - 300]
+        if len(recent) >= 5:
+            return page(request, "login.html", 429, problem="Too many attempts. Try again in five minutes.")
+        if not gateway.access.password_ok(name, password):
+            if name in gateway.access.people:
+                failures[name] = [*recent, time.monotonic()]
+            return page(request, "login.html", 401, problem="Wrong name or password.")
+        response = RedirectResponse("/", 303)
+        response.set_cookie(
+            COOKIE, sessions.start(name), max_age=SESSION_SECONDS,
+            httponly=True, secure=secure_cookie, samesite="strict",
+        )  # fmt: skip
+        return response
+
+    @app.get("/changes/{change_id}")
+    def show(request: Request, change_id: int, problem: str = "") -> Response:
+        name = person(request)
+        if name is None:
+            return page(request, "login.html")
+        row = _one(change_id)
+        if row is None:
+            raise HTTPException(404, "no such change")
+        with gateway.store.transaction() as db:
+            given = db.execute(
+                "select person from approvals where change_id = %s order by at", (change_id,)
+            ).fetchall()
+        approvers = [g["person"] for g in given]
+        return page(
+            request, "change.html", 409 if problem else 200, c=row, approvers=approvers, problem=problem,
+            needed=NEEDED.get(Outcome[row["outcome"]], 0),
+            owner=gateway.owner(row["agent"]),
+            may_approve=gateway.owner(row["agent"]) != name and name not in approvers,
+        )  # fmt: skip
+
+    @app.post("/changes/{change_id}")
+    def answer(
+        request: Request, change_id: int, seal: Annotated[str, Form()], form_token: Annotated[str, Form()],
+        decision: Annotated[str, Form(pattern="^(approve|reject)$")],
+    ) -> Response:  # fmt: skip
+        name = person(request)
+        if name is None or form_token != sessions.form_token(request.cookies.get(COOKIE, "")):
+            raise HTTPException(403, "please sign in again")
+        try:
+            gateway.answer(change_id, name, seal, decision == "approve")
+        except NotAllowed as error:
+            return show(request, change_id, f"Not recorded: {error}.")
+        return RedirectResponse(f"/changes/{change_id}", 303)
+
+    return app
+
+
+def _for_agent(row: Row) -> dict[str, Any]:
+    """What an agent may know: the decision and why. Not who approves, so it has nobody to talk to."""
+    keys = ("id", "status", "target", "environment", "impact", "outcome", "result")
+    return {
+        **{k: row[k] for k in keys},
+        "reasons": row["shown"]["reasons"],
+        "expires_at": str(row["expires_at"]),
+    }
+
+
+def session_secret() -> str:
+    try:
+        return os.environ["PRODLEASH_SESSION_SECRET"]
+    except KeyError:
+        raise ValueError("PRODLEASH_SESSION_SECRET is not set") from None

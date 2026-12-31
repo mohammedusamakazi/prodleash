@@ -18,6 +18,14 @@ jobs:
   kind:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.12-trixie
+        env: {POSTGRES_PASSWORD: ci-only}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 15
+    env:
+      PRODLEASH_DATABASE_URL: postgresql://postgres:ci-only@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v6
       - name: Read versions
