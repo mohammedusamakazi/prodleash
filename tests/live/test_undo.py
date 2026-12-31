@@ -47,7 +47,8 @@ def test_a_new_deployment_that_never_starts_is_removed(web: Any) -> None:
     container = {"name": "c", "image": "python:0.0.0-does-not-exist"}
     labels = {"app": "newcomer"}
     manifest = {
-        "apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "newcomer", "namespace": "shop-dev"},
+        "apiVersion": "apps/v1", "kind": "Deployment",
+        "metadata": {"name": "newcomer", "namespace": "shop-dev"},
         "spec": {"selector": {"matchLabels": labels},
                  "template": {"metadata": {"labels": labels}, "spec": {"containers": [container]}}},
     }  # fmt: skip
