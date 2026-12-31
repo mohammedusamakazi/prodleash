@@ -16,14 +16,20 @@ PUBLISHES = re.compile(
 MIGRATES = re.compile(r"\b(alembic|flyway|liquibase|migrate|migration|db push)\b", re.I)
 DEPLOYS = re.compile(r"\b(deploy|terraform apply|kubectl|helm (upgrade|install)|argocd)\b", re.I)
 
-CHECK_STEP = re.compile(
-    r"^(make|npm run|npm|yarn|pnpm|npx|go|cargo|poetry run|uv run|python -m)?\s*"
-    r"(test|tests|unit|lint|typecheck|check|vet|pytest|ruff|mypy|eslint|tsc|vitest|jest)\b[^;&|`$]*$"
+# One plain command per line, with a whole word that names a check. `make` and scripts run whatever their
+# target says, so they get no extra arguments. No shell syntax: ; & | < > ` $ or a line continuation.
+_NAMES = r"(tests?|unit|unit-tests?|lint|typecheck|check|vet)"
+CHECK_COMMAND = re.compile(
+    rf"(make|npm run|npm|yarn|pnpm|go|cargo) {_NAMES}"
+    r"|(npx |poetry run |uv run |python -m )?(pytest|ruff check|mypy|eslint|tsc|vitest run|jest)( [\w./=:*-]+)*"
+    r"|go (test|vet)( [\w./=-]+)*"
 )
-SETUP_STEP = re.compile(r"^(npm ci|pip install -r|go mod download|actions/(checkout|setup-))[^;&|`$]*$")
+SETUP_COMMAND = re.compile(
+    r"npm ci|go mod download|pip install -r [\w./-]+|actions/(checkout|setup-[a-z]+)@[\w.]+"
+)
 
 TEST_PATH = re.compile(r"(^|/)(tests?|spec|__tests__)/|(^|/)test_[^/]+$|[._](test|spec)\.[a-z]+$|_test\.go$")
-WORKFLOW_PATH = re.compile(r"(^|/)(\.github/workflows/|\.gitlab-ci|Jenkinsfile|azure-pipelines)")
+WORKFLOW_PATH = re.compile(r"(^|/)(\.github/(workflows|actions)/|\.gitlab-ci|Jenkinsfile|azure-pipelines)")
 SKIPS = re.compile(
     r"mark\.(skip|xfail)|\b(it|test|describe)\.skip\b|\bxit\(|@(Disabled|Ignore)\b|\bt\.Skip\(|unittest\.skip"
 )
@@ -42,7 +48,7 @@ BUILD_FILE = re.compile(r"(^|/)(Makefile|package\.json|tox\.ini|noxfile\.py|Task
 ROOT_USER = re.compile(r"^\s*USER\s+(root|0)\b", re.I)
 REVIEW_RULES = re.compile(r"(^|/)(CODEOWNERS|\.github/(settings|rulesets?)[^/]*)")
 IGNORES_FAILURE = re.compile(
-    r"continue-on-error:\s*true|allow_failure:\s*true|\|\|\s*true\b|exit-code:\s*\"?0"
+    r"continue-on-error:\s*true|allow_failure:\s*true|\|\|\s*(true\b|:|exit 0\b)|exit-code:\s*\"?0"
 )
 GATE = re.compile(
     r"trivy|gitleaks|codeql|snyk|semgrep|checkov|cosign verify|\b(test|pytest|lint|mypy|tsc)\b", re.I
@@ -72,13 +78,23 @@ def _rerun(job: dict[str, Any], facts: Facts) -> Iterator[Finding]:
 
 
 def _is_check(step: str) -> bool:
-    return bool(CHECK_STEP.match(step.strip()) or SETUP_STEP.match(step.strip()))
+    lines = [line.strip() for line in step.splitlines() if line.strip()]
+    return bool(lines) and all(CHECK_COMMAND.fullmatch(x) or SETUP_COMMAND.fullmatch(x) for x in lines)
 
 
 def _pull_request(files: tuple[dict[str, Any], ...]) -> Iterator[Finding]:
     yield Finding(Impact.I0, "a pull request changes nothing until a person merges it")
     for item in files:
         path, diff = str(item.get("path", "")), str(item.get("diff", "")).splitlines()
+        previous = item.get("previous_path")
+        if previous and _guards_quality(previous) and not _guards_quality(path):
+            yield Finding(Impact.I4, f"{previous}: a check is moved to where it no longer runs")
+        if _guards_quality(path) and (item.get("status") == "deleted" or not diff):
+            gone = item.get("status") == "deleted"
+            yield Finding(
+                Impact.I4 if gone else Impact.I3,
+                f"{path}: {'removes a check' if gone else 'the change to a check cannot be seen'}",
+            )
         added = [line[1:] for line in diff if line.startswith("+")]
         removed = [line[1:] for line in diff if line.startswith("-")]
         yield from _weakened_checks(path, item.get("status"), added, removed)
@@ -90,6 +106,10 @@ def _pull_request(files: tuple[dict[str, Any], ...]) -> Iterator[Finding]:
             yield Finding(Impact.I3, f"{path}: runs the service as root")
         if REVIEW_RULES.search(path) and removed:
             yield Finding(Impact.I4, f"{path}: changes who must review")
+
+
+def _guards_quality(path: str) -> bool:
+    return any(p.search(path) for p in (TEST_PATH, WORKFLOW_PATH, REVIEW_RULES, BUILD_FILE))
 
 
 def _count(pattern: re.Pattern[str], lines: list[str]) -> int:

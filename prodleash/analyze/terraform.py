@@ -88,6 +88,7 @@ PROTECTIONS: tuple[tuple[tuple[str, ...], Weakened, str], ...] = (
     (("enable_logging",), _turned_off, "stops the audit trail"),
     (("enable_log_file_validation",), _turned_off, "stops audit log validation"),
 )
+RUNS_AS = ("role", "role_arn", "task_role_arn", "execution_role_arn", "iam_instance_profile", "node_role_arn")
 ACCESS_OFF = ("block_public_acls", "block_public_policy", "ignore_public_acls", "restrict_public_buckets")
 WATCHED = {path[0] for path, _, _ in PROTECTIONS} | {
     *ACCESS_OFF, "publicly_accessible", "policy", "assume_role_policy", "cidr_blocks", "ipv6_cidr_blocks", "ingress", "allocated_storage", "engine_version",
@@ -117,6 +118,8 @@ def _resource(resource: dict[str, Any], facts: Facts) -> Iterator[Finding]:
         return
     if "delete" in actions:
         yield from _removed(name, kind, "create" in actions, facts)
+    if "forget" in actions:
+        yield Finding(Impact.I3, f"{name}: leaves Terraform's control but keeps existing")
     if actions == {"create"}:
         yield from _created(name, kind, after)
     if actions == {"update"}:
@@ -164,6 +167,10 @@ def _exposed(kind: str, before: dict[str, Any], after: dict[str, Any]) -> bool:
 
 
 def _created(name: str, kind: str, after: dict[str, Any]) -> Iterator[Finding]:
+    if any(after.get(key) for key in RUNS_AS):
+        yield Finding(Impact.I3, f"{name}: something new runs with an existing role")
+    if kind == "aws_security_group" and after.get("ingress"):
+        yield Finding(Impact.I3, f"{name}: opens a way in")
     if kind in GRANTS_ACCESS:
         yield Finding(Impact.I3, f"{name}: grants new access")
     if after.get("publicly_accessible"):
@@ -185,6 +192,8 @@ def _settings(
             yield Finding(Impact.I3, f"{name}: removes a block on public access")
         if after.get("publicly_accessible") and not before.get("publicly_accessible"):
             yield Finding(Impact.I3, f"{name}: becomes reachable from the internet")
+        if any(before.get(key) != after.get(key) for key in RUNS_AS):
+            yield Finding(Impact.I3, f"{name}: runs with a different role")
         if _exposed(kind, before, after):
             yield Finding(Impact.I3, f"{name}: opens a private network to the internet")
         for key in ("policy", "assume_role_policy"):
@@ -217,6 +226,9 @@ def _settings(
             days = dig(rule, "expiration", "days")
             if rule.get("status") == "Enabled" and days:
                 yield from _expiry(name, days, facts)
+            old_versions = rule.get("status") == "Enabled" and rule.get("noncurrent_version_expiration")
+            if old_versions and (loss := data_loss(facts, f"{name} deletes old versions kept for recovery")):
+                yield loss
 
 
 def _expiry(name: str, days: int | None, facts: Facts) -> Iterator[Finding]:

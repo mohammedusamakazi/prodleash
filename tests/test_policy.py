@@ -37,7 +37,9 @@ def test_unfamiliar_resources_settings_and_kinds_are_strict() -> None:
     idle = Facts(requests_per_second=0, stored_data="none")
     new_type = terraform("aws_brand_new_thing", {"a": 1}, {"a": 2}, "update")
     new_setting = terraform("aws_db_instance", {"brand_new": 1}, {"brand_new": 2}, "update")
-    new_kind = KubernetesChange(operation="patch", object={"kind": "Mystery"}, before={}, after={"spec": {}})
+    new_kind = KubernetesChange(
+        operation="patch", object={"kind": "Mystery", "name": "x"}, before={}, after={"spec": {}}
+    )
     for change in (new_type, new_setting, new_kind):
         assert decide(change, idle, Environment.PROD).outcome is Outcome.ASK_TWO
 

@@ -60,7 +60,7 @@ UNDERSTOOD = {
     "Application": {"syncPolicy"},
 }
 DESTRUCTIVE_COMMAND = re.compile(
-    r"\b(drop (table|database|schema)|truncate|delete from|rm -[a-z]*r|mkfs|dropdb)\b", re.I
+    r"\b(drop\s+(table|database|schema)|truncate|delete\s+from|rm\s+-[a-z]*r|mkfs|dropdb)", re.I
 )
 PUBLIC_SERVICE = {"LoadBalancer", "NodePort"}
 ENFORCING = {"Deny", "Enforce", "enforce"}
@@ -86,7 +86,8 @@ def findings(change: KubernetesChange, facts: Facts) -> list[Finding]:
     else:
         found = list(_patched(name, kind, change.object, before, after))
         if kind in POD_OWNERS and _only_annotations(before, after):
-            return [Finding(Impact.I1, f"{name}: only its own annotations change; pods are untouched")]
+            untouched = Finding(Impact.I1, f"{name}: only its own annotations change; pods are untouched")
+            return [untouched, *unknowns(facts)]
     if facts.pods_matched_after == 0 and kind == "Service":
         found.append(Finding(by_use(facts, name).impact, f"{name}: would match no pods"))
     return [*found, by_use(facts, name), *unknowns(facts)]
@@ -121,6 +122,8 @@ def _created(name: str, kind: str, after: dict[str, Any]) -> Iterator[Finding]:
         yield Finding(Impact.I3, f"{name}: may expose something outside the cluster")
     if kind in RESTRICTS_ACCESS and any(rule == {} for rule in dig(after, "spec", "ingress") or []):
         yield Finding(Impact.I3, f"{name}: allows traffic from everywhere")
+    if kind in POD_OWNERS and (_secrets(after) or _service_account(after)):
+        yield Finding(Impact.I3, f"{name}: something new runs with existing secrets or an existing account")
     if kind in POD_OWNERS and (risky := _node_access(after)):
         yield Finding(Impact.I3, f"{name}: runs with {', '.join(sorted(risky))}")
 
@@ -206,10 +209,8 @@ def _annotations(obj: dict[str, Any]) -> dict[str, str]:
     return {k: str(v) for k, v in (dig(obj, "metadata", "annotations") or {}).items()}
 
 
-def _service_account(obj: dict[str, Any]) -> Any:
-    return dig(obj, "spec", "template", "spec", "serviceAccountName") or dig(
-        obj, "spec", "serviceAccountName"
-    )
+def _service_account(obj: dict[str, Any]) -> set[str]:
+    return {str(item) for key, item in _walk(obj) if key in ("serviceAccountName", "serviceAccount") and item}
 
 
 def _namespace_labels(name: str, before: dict[str, Any], after: dict[str, Any]) -> Iterator[Finding]:
@@ -237,11 +238,15 @@ def _walk(value: Any) -> Iterator[tuple[str, Any]]:
 
 
 def _commands(obj: dict[str, Any]) -> set[str]:
-    return {
-        " ".join(map(str, item))
+    """The full command line of every container, with `command` and `args` joined."""
+    containers = [
+        c
         for key, item in _walk(obj)
-        if key in ("command", "args") and isinstance(item, list)
-    }
+        if key in ("containers", "initContainers", "ephemeralContainers") and isinstance(item, list)
+        for c in item
+        if isinstance(c, dict)
+    ]
+    return {" ".join(map(str, [*(c.get("command") or []), *(c.get("args") or [])])) for c in containers}
 
 
 def _secrets(obj: dict[str, Any]) -> set[str]:
@@ -281,6 +286,8 @@ def _node_access(obj: dict[str, Any]) -> set[str]:
             found.add(key)
         elif key == "hostPath" and item:
             found.add("host files")
+        elif (key == "runAsUser" and item == 0) or (key == "runAsNonRoot" and item is False):
+            found.add("the root user")
         elif key == "add" and isinstance(item, list) and item:
             found.add("extra capabilities")
     return found

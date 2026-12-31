@@ -96,6 +96,9 @@ Outcomes shown are for production. Other environments are in [labelling.md](labe
 More in the [design decisions](adr/README.md).
 
 ## Known blind spots
+A review before the first merge tried 45 inputs that no test covered. 33 did not get the answer they should have,
+although every check was green. They are fixed and kept in `tests/test_hostile_input.py`. Expect more like them.
+
 - Facts are typed in by hand until phase 2, so today a decision is only as good as its input.
 - Facts describe a whole Terraform plan, not each resource in it.
 - Terraform rules cover common AWS types. Other clouds fall back to "not recognised", which is strict.
