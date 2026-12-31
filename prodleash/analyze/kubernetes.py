@@ -74,6 +74,8 @@ def findings(change: KubernetesChange, facts: Facts) -> list[Finding]:
         loss = data_loss(facts, f"{name} is deleted") if change.operation == "delete" else None
         return [*strict, loss] if loss else strict
     before, after = change.before or {}, change.after or {}
+    if change.operation == "patch" and before == after:
+        return [Finding(Impact.I0, f"{name}: already has this value"), *unknowns(facts)]
     commands = _commands(after) - _commands(before)
     if any(DESTRUCTIVE_COMMAND.search(c) for c in commands) and (
         loss := data_loss(facts, f"{name} runs a destructive command")
@@ -122,7 +124,7 @@ def _created(name: str, kind: str, after: dict[str, Any]) -> Iterator[Finding]:
         yield Finding(Impact.I3, f"{name}: may expose something outside the cluster")
     if kind in RESTRICTS_ACCESS and any(rule == {} for rule in dig(after, "spec", "ingress") or []):
         yield Finding(Impact.I3, f"{name}: allows traffic from everywhere")
-    if kind in POD_OWNERS and (_secrets(after) or _service_account(after)):
+    if kind in POD_OWNERS and (_secrets(after) or _service_account(after) - {"default"}):
         yield Finding(Impact.I3, f"{name}: something new runs with existing secrets or an existing account")
     if kind in POD_OWNERS and (risky := _node_access(after)):
         yield Finding(Impact.I3, f"{name}: runs with {', '.join(sorted(risky))}")

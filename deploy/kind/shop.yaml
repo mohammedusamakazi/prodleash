@@ -1,0 +1,103 @@
+# MUK Goods, a small demo shop: an orders service, its database, and the settings that connect them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orders-code
+data:
+  app.py: |
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Lock
+    count, lock = 0, Lock()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            global count
+            if self.path == "/orders":
+                with lock:
+                    count += 1
+            body = f"# TYPE http_requests_total counter\nhttp_requests_total {count}\n" if self.path == "/metrics" else "ok\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, *args):
+            pass
+
+    ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orders-settings
+data:
+  DB_HOST: orders-db
+  LOG_LEVEL: info
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders
+  labels: {metrics: "yes"}
+spec:
+  selector: {app: orders}
+  ports: [{name: http, port: 80, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: orders}}
+  template:
+    metadata: {labels: {app: orders}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: orders
+          image: python:3.12.16-slim-trixie
+          command: [python, /code/app.py]
+          envFrom: [{configMapRef: {name: orders-settings}}]
+          ports: [{containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /ready, port: 8080}, periodSeconds: 2}
+          resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 128Mi}}
+          volumeMounts: [{name: code, mountPath: /code}]
+      volumes: [{name: code, configMap: {name: orders-code}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-db
+spec:
+  clusterIP: None
+  selector: {app: orders-db}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: orders-db
+spec:
+  serviceName: orders-db
+  replicas: 1
+  selector: {matchLabels: {app: orders-db}}
+  template:
+    metadata: {labels: {app: orders-db}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: postgres:17.12-trixie
+          env:
+            # A throwaway demo database that is reachable only inside the temporary cluster.
+            - {name: POSTGRES_HOST_AUTH_METHOD, value: trust}
+            - {name: PGDATA, value: /data/pg}
+          readinessProbe: {exec: {command: [pg_isready, -U, postgres]}, periodSeconds: 2}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 256Mi}}
+          volumeMounts: [{name: data, mountPath: /data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 256Mi}}

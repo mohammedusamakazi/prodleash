@@ -3,17 +3,40 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import yaml
+from pydantic import model_validator
 
+from prodleash.change import Strict
 from prodleash.impact import Environment
 
 
-def load_targets(path: Path) -> dict[str, Environment]:
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return {str(name): Environment(env) for name, env in (raw.get("targets") or {}).items()}
+class Target(Strict):
+    environment: Environment
+    namespaces: tuple[str, ...] = ()
+    cluster_wide: bool = False  # may this target change objects that belong to no namespace?
+    recreatable: dict[str, str] = {}  # "namespace/claim": what recreates its data
+
+    @model_validator(mode="after")
+    def cluster_wide_is_production(self) -> Target:
+        if self.cluster_wide and self.environment is not Environment.PROD:
+            raise ValueError("a cluster-wide target must be production, because it can affect everything")
+        return self
 
 
-def environment_of(target: str, targets: dict[str, Environment]) -> Environment:
+def load_targets(path: Path) -> dict[str, Target]:
+    raw: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    targets = {
+        str(name): Target.model_validate(value if isinstance(value, dict) else {"environment": value})
+        for name, value in (raw.get("targets") or {}).items()
+    }
+    owned = [n for t in targets.values() for n in t.namespaces]
+    if len(owned) != len(set(owned)):
+        raise ValueError("a namespace belongs to more than one target")
+    return targets
+
+
+def environment_of(target: str, targets: dict[str, Target]) -> Environment:
     """A target nobody registered is treated as production."""
-    return targets.get(target, Environment.PROD)
+    return targets[target].environment if target in targets else Environment.PROD
