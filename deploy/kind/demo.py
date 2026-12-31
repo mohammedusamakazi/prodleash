@@ -176,9 +176,8 @@ async def story(agent: Client, password: str) -> None:
     say("\n**6. It proposes the same kind of change again.**")
     answer = await call("propose_kubernetes_change", target="shop-prod", namespace="shop-prod", **selector)
     assert answer["status"] == "shadow"
-    say(
-        f"- ProdLeash: **{answer['status']}**, only recorded. The bad result cost it its trust for this kind of change."
-    )
+    say(f"- ProdLeash: **{answer['status']}**, only recorded.")
+    say("- The bad result cost the agent its trust, for this kind of change.")
 
     left = orders()
     say(f"\nProduction still holds **{left} orders**.")
