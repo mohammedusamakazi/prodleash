@@ -31,6 +31,13 @@ def spoken(text: str, say: dict[str, str]) -> str:
     return text
 
 
+def trimmed(audio: np.ndarray) -> np.ndarray:
+    """Without the silence around a sentence; demo/timeline.py sets the pauses."""
+    loud = np.flatnonzero(np.abs(audio) > 0.01 * np.abs(audio).max())
+    edge = SAMPLE_RATE // 16
+    return audio[max(0, loud[0] - edge) : loud[-1] + 2 * edge] if len(loud) else audio
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--script", type=Path, default=Path(__file__).with_name("narration.yaml"))
@@ -64,6 +71,7 @@ def main() -> None:
                 if result.audio is not None
             ]
             audio = np.concatenate(chunks) if chunks else np.zeros(SAMPLE_RATE // 2, dtype=np.float32)
+            audio = trimmed(audio)
             path = audio_dir / f"{scene['id']}-{number:02d}.wav"
             sf.write(path, audio, SAMPLE_RATE)
             seconds = round(len(audio) / SAMPLE_RATE, 3)

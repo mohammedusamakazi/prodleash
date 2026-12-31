@@ -95,3 +95,45 @@ jobs:
           name: voice
           path: demo/voice
           if-no-files-found: error
+
+  film:
+    needs: [record, voice]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with: {name: recorded, path: recorded}
+      - uses: actions/download-artifact@v7
+        with: {name: voice, path: demo/voice}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22.23.5"
+          cache: npm
+          cache-dependency-path: demo/package-lock.json
+      - name: Install the tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+          pip install -q numpy==2.6.0 soundfile==0.14.0
+          cd demo && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+      - name: Draw every frame
+        run: |
+          python demo/timeline.py --voice demo/voice --out demo/out
+          node demo/render.mjs --recorded recorded --out demo/out
+      - name: Add the voice and the captions
+        run: |
+          python demo/assemble.py --voice demo/voice --out demo/out
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 demo/out/prodleash-demo.mp4
+          ls -l demo/out/*.mp4
+      - uses: actions/upload-artifact@v6
+        with:
+          name: prodleash-demo
+          path: |
+            demo/out/prodleash-demo.mp4
+            demo/out/prodleash-demo-readme.mp4
+            demo/out/captions.vtt
+            demo/out/transcript.md
+          if-no-files-found: error

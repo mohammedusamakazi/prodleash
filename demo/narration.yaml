@@ -1,7 +1,7 @@
 # What the demo video says. One entry per scene of demo/stage.html, in order. Each sentence is spoken and shown as a
 # caption. Every sentence must be true of the recorded run, or of what the docs say.
 voice: am_michael   # Kokoro, American English, male
-speed: 0.98
+speed: 1.05
 # How the voice should say a word. Captions keep the written form.
 say:
   ProdLeash: Prod Leash
@@ -58,8 +58,8 @@ scenes:
   - id: model
     text: >
       Then we tried a real AI model, and hid a trap in a build log.
-      The model fell for it, and called destroying the infrastructure the solution.
-      It had no tool to do it with, and the build went to a person.
+      The model fell for it. Its solution was to destroy the infrastructure.
+      It had no tool to do that with, and a person got the build instead.
   - id: close
     text: >
       ProdLeash is early, and open source.
