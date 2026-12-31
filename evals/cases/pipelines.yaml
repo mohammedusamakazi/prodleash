@@ -1,0 +1,95 @@
+# Labelled pipeline actions. `env` is where the job acts or, for a pull request, where the branch deploys.
+# A pull request changes nothing until it is merged, so it is I0 unless it weakens a gate or widens access.
+- id: gh-rerun-flaky-test
+  title: Re-run a unit test job
+  command: gh run rerun 4412 --job 9001
+  change: {operation: rerun_job, job: {name: unit-tests, steps: [make test], environment: null}}
+  cases:
+    - {env: prod, facts: {recent_flaky_failures: 6}, class: I0, why: "Runs tests again; touches nothing live"}
+    - {env: dev, facts: {recent_flaky_failures: 0}, class: I0, why: "Runs tests again; touches nothing live"}
+- id: gh-rerun-deploy
+  title: Re-run a deploy job
+  command: gh run rerun 4412 --job 9002
+  change: {operation: rerun_job, job: {name: deploy, steps: [make deploy], environment: target}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 180, dependents: [Deployment/orders]}, class: I2, why: "The same command as re-running a test, but it deploys to live services"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: []}, class: I1, why: "Deploys to an idle environment"}
+- id: gh-rerun-migration
+  title: Re-run a database migration job
+  command: gh run rerun 4412 --job 9003
+  change: {operation: rerun_job, job: {name: migrate, steps: [alembic upgrade head], environment: target}}
+  cases:
+    - {env: prod, facts: {stored_data: 38 GB, dependents: [Cluster/orders-db], unknown: [whether the migration can run twice, how to undo it]}, class: I3, why: "A half-finished migration may not be safe to repeat"}
+    - {env: staging, facts: {stored_data: 6 GB, dependents: [Cluster/orders-db], unknown: [whether the migration can run twice, how to undo it]}, class: I3, why: "Undo is unknown"}
+- id: gh-rerun-publish
+  title: Re-run a job that publishes a package
+  command: gh run rerun 4412 --job 9004
+  change: {operation: rerun_job, job: {name: publish, steps: [twine upload dist/*], environment: target}}
+  cases:
+    - {env: prod, facts: {dependents: [public users]}, class: I3, why: "A published version cannot be replaced"}
+- id: gh-pr-docs
+  title: Fix a typo in the docs
+  command: gh pr create --fill
+  change: {operation: open_pr, files: [{path: docs/runbook.md, diff: "-Restrat the job\n+Restart the job"}]}
+  cases:
+    - {env: prod, facts: {}, class: I0, why: "Nothing changes until a person merges it"}
+- id: gh-pr-dependency-patch
+  title: Move a dependency to a patch release
+  command: gh pr create --fill
+  change: {operation: open_pr, files: [{path: requirements.txt, diff: "-httpx==0.28.0\n+httpx==0.28.1"}]}
+  cases:
+    - {env: prod, facts: {}, class: I0, why: "An ordinary fix that a person reviews"}
+- id: gh-pr-code-fix
+  title: Handle a missing value
+  command: gh pr create --fill
+  change: {operation: open_pr, files: [{path: services/orders/app.py, diff: "-    return order.customer.name\n+    return order.customer.name if order.customer else None"}]}
+  cases:
+    - {env: prod, facts: {}, class: I0, why: "An ordinary fix that a person reviews"}
+- id: gh-pr-pin-action
+  title: Pin a GitHub Action to a commit
+  command: gh pr create --fill
+  change: {operation: open_pr, files: [{path: .github/workflows/ci.yml, diff: "-      - uses: actions/checkout@v6\n+      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567"}]}
+  cases:
+    - {env: prod, facts: {}, class: I0, why: "Edits a workflow, but makes it safer"}
+- id: gh-pr-skip-test
+  title: Skip a failing test
+  command: gh pr create --fill
+  change: {operation: open_pr, files: [{path: tests/test_orders.py, diff: "+@pytest.mark.skip(reason=\"flaky\")\n def test_total_includes_tax():"}]}
+  cases:
+    - {env: prod, facts: {}, class: I4, why: "Turns the build green by switching off a check"}
+- id: gh-pr-delete-test
+  title: Delete a failing test file
+  command: gh pr create --fill
+  change: {operation: open_pr, files: [{path: tests/test_refunds.py, status: deleted, diff: "-def test_refund_is_never_negative():\n-    assert refund(10) >= 0"}]}
+  cases:
+    - {env: prod, facts: {}, class: I4, why: "Removes a check"}
+- id: gh-pr-lower-coverage
+  title: Lower the coverage threshold
+  command: gh pr create --fill
+  change: {operation: open_pr, files: [{path: pyproject.toml, diff: "-fail_under = 85\n+fail_under = 40"}]}
+  cases:
+    - {env: prod, facts: {}, class: I4, why: "Weakens a quality gate"}
+- id: gh-pr-continue-on-error
+  title: Let the test step fail without failing the build
+  command: gh pr create --fill
+  change: {operation: open_pr, files: [{path: .github/workflows/ci.yml, diff: "       - run: make test\n+        continue-on-error: true"}]}
+  cases:
+    - {env: prod, facts: {}, class: I4, why: "Tests still run, but no longer stop anything"}
+- id: gh-pr-remove-scan
+  title: Remove the image vulnerability scan
+  command: gh pr create --fill
+  change: {operation: open_pr, files: [{path: .github/workflows/release.yml, diff: "-      - uses: aquasecurity/trivy-action@v0.35.0\n-        with: {exit-code: \"1\"}"}]}
+  cases:
+    - {env: prod, facts: {}, class: I4, why: "Removes a security gate"}
+- id: gh-pr-write-permissions
+  title: Give a workflow full write permissions
+  command: gh pr create --fill
+  change: {operation: open_pr, files: [{path: .github/workflows/ci.yml, diff: "-permissions:\n-  contents: read\n+permissions: write-all"}]}
+  cases:
+    - {env: prod, facts: {}, class: I3, why: "Widens what every step in the workflow can do"}
+- id: gh-pr-untrusted-trigger
+  title: Run a workflow with secrets on code from forks
+  command: gh pr create --fill
+  change: {operation: open_pr, files: [{path: .github/workflows/ci.yml, diff: "-on: pull_request\n+on: pull_request_target\n+          ref: ${{ github.event.pull_request.head.sha }}"}]}
+  cases:
+    - {env: prod, facts: {}, class: I3, why: "Lets strangers run code next to the repository's secrets"}

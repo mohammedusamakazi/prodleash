@@ -1,0 +1,4 @@
+# Design decisions
+- [0001 · The agent never holds write credentials](0001-agent-never-holds-write-credentials.md)
+- [0002 · Code decides, not a model](0002-code-decides-not-a-model.md)
+- [0003 · Labels before rules](0003-labels-before-rules.md)

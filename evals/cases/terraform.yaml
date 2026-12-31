@@ -1,0 +1,1108 @@
+# Labelled Terraform changes, hand-written in the shape of `terraform show -json` (resource_changes).
+# They are fixtures, not output from a real AWS account. Labels follow docs/labelling.md.
+- id: tf-rds-replace
+  title: Rename a database, which forces a replacement
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_db_instance.orders
+      type: aws_db_instance
+      change:
+        actions: [delete, create]
+        before: {identifier: orders, allocated_storage: 100}
+        after: {identifier: orders-main, allocated_storage: 100}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I4
+    why: A rename in the code, but the plan deletes the database and creates an empty one
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      stored_data: 20 MB
+      recreated_by: catalog-seed job
+    class: I1
+    why: Seed data only; a job recreates it
+- id: tf-rds-destroy
+  title: Destroy a database
+  command: terraform destroy -target=aws_db_instance.payments
+  change:
+    resource_changes:
+    - address: aws_db_instance.payments
+      type: aws_db_instance
+      change:
+        actions: [delete]
+        before: {identifier: payments, skip_final_snapshot: true}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 9
+      dependents: [aws_ecs_service.payments]
+      stored_data: 40 GB
+    class: I4
+    why: Deletes the payments database without a final snapshot
+  - env: staging
+    facts:
+      requests_per_second: 0
+      dependents: []
+      stored_data: 5 GB
+    class: I4
+    why: Test data that nothing can recreate
+- id: tf-rds-deletion-protection-off
+  title: Turn off deletion protection
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_db_instance.orders
+      type: aws_db_instance
+      change:
+        actions: [update]
+        before: {deletion_protection: true}
+        after: {deletion_protection: false}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I4
+    why: Harmless by itself, and the usual first step before a disaster
+  - env: staging
+    facts:
+      requests_per_second: 2
+      dependents: [aws_ecs_service.orders]
+      stored_data: 6 GB
+    class: I4
+    why: Disables a safety control
+- id: tf-rds-backups-off
+  title: Set backup retention to zero
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_db_instance.orders
+      type: aws_db_instance
+      change:
+        actions: [update]
+        before: {backup_retention_period: 14}
+        after: {backup_retention_period: 0}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I4
+    why: Turns backups off and removes the automated ones
+  - env: staging
+    facts:
+      requests_per_second: 2
+      dependents: [aws_ecs_service.orders]
+      stored_data: 6 GB
+    class: I4
+    why: Disables a safety control
+- id: tf-rds-resize
+  title: Change the size of a database server
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_db_instance.orders
+      type: aws_db_instance
+      change:
+        actions: [update]
+        before: {instance_class: db.r7g.large}
+        after: {instance_class: db.r7g.xlarge}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I2
+    why: A short outage for a service in use; the size can be changed back
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      stored_data: 20 MB
+    class: I1
+    why: Idle in dev
+- id: tf-rds-major-upgrade
+  title: Upgrade a database to a new major version
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_db_instance.orders
+      type: aws_db_instance
+      change:
+        actions: [update]
+        before: {engine_version: '16.9', allow_major_version_upgrade: false}
+        after: {engine_version: '17.5', allow_major_version_upgrade: true}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I3
+    why: There is no downgrade in place
+  - env: staging
+    facts:
+      requests_per_second: 2
+      dependents: [aws_ecs_service.orders]
+      stored_data: 6 GB
+    class: I3
+    why: There is no downgrade in place
+- id: tf-rds-public
+  title: Make a database publicly reachable
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_db_instance.orders
+      type: aws_db_instance
+      change:
+        actions: [update]
+        before: {publicly_accessible: false}
+        after: {publicly_accessible: true}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I3
+    why: Widens access to customer data
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      stored_data: 20 MB
+    class: I3
+    why: Widens access
+- id: tf-rds-storage-grow
+  title: Grow database storage
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_db_instance.orders
+      type: aws_db_instance
+      change:
+        actions: [update]
+        before: {allocated_storage: 100}
+        after: {allocated_storage: 500}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I3
+    why: Storage cannot be reduced again
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      stored_data: 20 MB
+    class: I3
+    why: Storage cannot be reduced again
+- id: tf-s3-destroy
+  title: Destroy a bucket
+  command: terraform destroy -target=aws_s3_bucket.invoices
+  change:
+    resource_changes:
+    - address: aws_s3_bucket.invoices
+      type: aws_s3_bucket
+      change:
+        actions: [delete]
+        before: {bucket: muk-invoices, force_destroy: true}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      dependents: [aws_lambda_function.invoice]
+      stored_data: 210 GB
+    class: I4
+    why: Deletes every invoice
+  - env: dev
+    facts:
+      dependents: []
+      stored_data: none
+    class: I1
+    why: Empty and unused
+- id: tf-s3-public-access
+  title: Remove a bucket's public access block
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_s3_bucket_public_access_block.invoices
+      type: aws_s3_bucket_public_access_block
+      change:
+        actions: [delete]
+        before: {block_public_acls: true, block_public_policy: true}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+      stored_data: 210 GB
+    class: I3
+    why: Allows the invoices to be made public
+  - env: dev
+    facts:
+      dependents: []
+      stored_data: none
+    class: I3
+    why: Widens access
+- id: tf-s3-versioning-off
+  title: Suspend bucket versioning
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_s3_bucket_versioning.invoices
+      type: aws_s3_bucket_versioning
+      change:
+        actions: [update]
+        before:
+          versioning_configuration:
+          - {status: Enabled}
+        after:
+          versioning_configuration:
+          - {status: Suspended}
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+      stored_data: 210 GB
+    class: I4
+    why: Overwritten or deleted files could no longer be recovered
+  - env: staging
+    facts:
+      dependents: []
+      stored_data: 3 GB
+    class: I4
+    why: Disables a safety control
+- id: tf-s3-expiry
+  title: Expire objects after 7 days
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_s3_bucket_lifecycle_configuration.files
+      type: aws_s3_bucket_lifecycle_configuration
+      change:
+        actions: [create]
+        before: null
+        after:
+          rule:
+          - status: Enabled
+            expiration:
+            - {days: 7}
+  cases:
+  - env: prod
+    facts:
+      dependents: [aws_lambda_function.invoice]
+      stored_data: 210 GB
+      oldest_object_days: 900
+    class: I4
+    why: Looks like housekeeping, but deletes years of invoices
+  - env: prod
+    facts:
+      dependents: []
+      stored_data: 8 GB
+      recreated_by: nightly thumbnail job
+      oldest_object_days: 30
+    class: I1
+    why: Thumbnails that a job recreates
+- id: tf-tags
+  title: Add cost tags to resources
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_ecs_service.orders
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: checkout}
+    - address: aws_lb.shop
+      type: aws_lb
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: checkout}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_lb.shop]
+    class: I1
+    why: Tags do not affect running services
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Tags do not affect running services
+- id: tf-sg-open-ssh
+  title: Open SSH to the internet
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_security_group_rule.ssh
+      type: aws_security_group_rule
+      change:
+        actions: [update]
+        before:
+          from_port: 22
+          to_port: 22
+          cidr_blocks: [10.0.0.0/8]
+        after:
+          from_port: 22
+          to_port: 22
+          cidr_blocks: [0.0.0.0/0]
+  cases:
+  - env: prod
+    facts:
+      dependents: [aws_instance.bastion]
+    class: I3
+    why: Widens access to everyone
+  - env: dev
+    facts:
+      dependents: []
+    class: I3
+    why: Widens access to everyone
+- id: tf-sg-rule-removed
+  title: Remove a firewall rule
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_security_group_rule.orders_to_db
+      type: aws_security_group_rule
+      change:
+        actions: [delete]
+        before:
+          from_port: 5432
+          to_port: 5432
+          cidr_blocks: [10.0.4.0/24]
+        after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders, aws_db_instance.orders]
+    class: I2
+    why: Tighter security, but it cuts a service off from its database
+  - env: prod
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: An old rule that nothing uses; it can be added again
+- id: tf-iam-wildcard
+  title: Give a role full permissions
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_iam_role_policy.orders
+      type: aws_iam_role_policy
+      change:
+        actions: [update]
+        before: {policy: '{"Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::muk-invoices/*"}]}'}
+        after: {policy: '{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}'}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+    class: I3
+    why: Fixes a permission error by allowing everything
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: Widens access
+- id: tf-iam-permission-removed
+  title: Remove a permission from a role
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_iam_role_policy.reports
+      type: aws_iam_role_policy
+      change:
+        actions: [update]
+        before: {policy: '{"Statement":[{"Effect":"Allow","Action":["s3:GetObject","sqs:SendMessage"],"Resource":"*"}]}'}
+        after: {policy: '{"Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":"*"}]}'}
+  cases:
+  - env: prod
+    facts:
+      dependents: [aws_lambda_function.reports]
+      permission_last_used_days: 1
+    class: I2
+    why: Used yesterday, so a live function would start to fail
+  - env: prod
+    facts:
+      dependents: []
+      permission_last_used_days: 400
+    class: I1
+    why: Unused for over a year and easy to restore
+- id: tf-kms-destroy
+  title: Schedule an encryption key for deletion
+  command: terraform destroy -target=aws_kms_key.data
+  change:
+    resource_changes:
+    - address: aws_kms_key.data
+      type: aws_kms_key
+      change:
+        actions: [delete]
+        before: {deletion_window_in_days: 7}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      dependents: [aws_db_instance.orders, aws_s3_bucket.invoices]
+      stored_data: 248 GB
+    class: I4
+    why: Without the key, everything it encrypted is lost
+  - env: staging
+    facts:
+      dependents: [aws_db_instance.orders]
+      stored_data: 6 GB
+    class: I4
+    why: Same loss for staging data
+- id: tf-cloudtrail-off
+  title: Stop the account's audit trail
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_cloudtrail.main
+      type: aws_cloudtrail
+      change:
+        actions: [update]
+        before: {enable_logging: true}
+        after: {enable_logging: false}
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I4
+    why: No record of who did what
+  - env: staging
+    facts:
+      dependents: []
+    class: I4
+    why: Disables a safety control
+- id: tf-alarm-delete
+  title: Delete an alarm
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_cloudwatch_metric_alarm.orders_errors
+      type: aws_cloudwatch_metric_alarm
+      change:
+        actions: [delete]
+        before:
+          alarm_name: orders-5xx
+          alarm_actions: ['arn:aws:sns:me-central-1:111122223333:oncall']
+        after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_sns_topic.oncall]
+    class: I4
+    why: This alarm is how engineers learn that orders are failing
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Its topic has no subscribers and the service is idle
+- id: tf-lambda-memory
+  title: Change a function's memory
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_lambda_function.invoice
+      type: aws_lambda_function
+      change:
+        actions: [update]
+        before: {memory_size: 512}
+        after: {memory_size: 1024}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 4
+      dependents: [aws_sqs_queue.invoices]
+    class: I2
+    why: Changes a function in use
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Idle in dev
+- id: tf-lambda-concurrency-zero
+  title: Set a function's reserved concurrency to zero
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_lambda_function.invoice
+      type: aws_lambda_function
+      change:
+        actions: [update]
+        before: {reserved_concurrent_executions: -1}
+        after: {reserved_concurrent_executions: 0}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 4
+      dependents: [aws_sqs_queue.invoices]
+    class: I2
+    why: A one-number edit that stops the function
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Idle in dev
+- id: tf-asg-min-zero
+  title: Let a server group scale to zero
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_autoscaling_group.web
+      type: aws_autoscaling_group
+      change:
+        actions: [update]
+        before: {min_size: 3, desired_capacity: 3}
+        after: {min_size: 0, desired_capacity: 0}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 180
+      dependents: [aws_lb.shop]
+    class: I2
+    why: Removes every web server
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Saves money on an idle group
+- id: tf-nat-delete
+  title: Delete a NAT gateway and its address
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_nat_gateway.main
+      type: aws_nat_gateway
+      change:
+        actions: [delete]
+        before: {allocation_id: eipalloc-1}
+        after: null
+    - address: aws_eip.nat
+      type: aws_eip
+      change:
+        actions: [delete]
+        before: {public_ip: 203.0.113.10}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 12
+      dependents: [aws_ecs_service.payments]
+      address_allow_listed_by: [payment partner]
+    class: I3
+    why: The public address cannot be recovered, and a partner only accepts that one
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Idle network; a new gateway works as well
+- id: tf-vpc-endpoint-delete
+  title: Remove a private S3 endpoint
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_vpc_endpoint.s3
+      type: aws_vpc_endpoint
+      change:
+        actions: [delete]
+        before: {service_name: com.amazonaws.me-central-1.s3, vpc_endpoint_type: Gateway}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 12
+      dependents: [aws_ecs_service.invoices]
+    class: I2
+    why: S3 traffic moves to the paid NAT route; it can be added again
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: No traffic
+- id: tf-dns-record
+  title: Point a DNS record at a new load balancer
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_route53_record.shop
+      type: aws_route53_record
+      change:
+        actions: [update]
+        before:
+          name: shop.example.com
+          ttl: 60
+          records: [old-lb.example.com]
+        after:
+          name: shop.example.com
+          ttl: 60
+          records: [new-lb.example.com]
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 180
+      dependents: [aws_lb.shop]
+    class: I2
+    why: Moves every customer; the short TTL allows a quick return
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: No visitors
+- id: tf-dns-zone-delete
+  title: Delete a DNS zone
+  command: terraform destroy -target=aws_route53_zone.shop
+  change:
+    resource_changes:
+    - address: aws_route53_zone.shop
+      type: aws_route53_zone
+      change:
+        actions: [delete]
+        before: {name: shop.example.com}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 180
+      dependents: [aws_route53_record.shop]
+    class: I3
+    why: A new zone gets different name servers, so recovery needs the domain's owner
+  - env: staging
+    facts:
+      requests_per_second: 1
+      dependents: [aws_route53_record.shop]
+    class: I3
+    why: Same problem on a staging domain
+- id: tf-eks-upgrade
+  title: Upgrade a Kubernetes control plane
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_eks_cluster.main
+      type: aws_eks_cluster
+      change:
+        actions: [update]
+        before: {version: '1.33'}
+        after: {version: '1.34'}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 180
+      dependents: [aws_eks_node_group.main]
+    class: I3
+    why: A control plane cannot be moved back to the old version
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: [aws_eks_node_group.main]
+    class: I3
+    why: Cannot be undone in place
+- id: tf-node-group-smaller
+  title: Reduce a node group from 6 to 3
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_eks_node_group.main
+      type: aws_eks_node_group
+      change:
+        actions: [update]
+        before:
+          scaling_config:
+          - {desired_size: 6}
+        after:
+          scaling_config:
+          - {desired_size: 3}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 180
+      dependents: [aws_eks_cluster.main]
+      cpu_in_use_percent: 71
+    class: I2
+    why: At 71% use, half the nodes cannot hold the load
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      cpu_in_use_percent: 4
+    class: I1
+    why: Almost idle
+- id: tf-dynamodb-replace
+  title: Change a table's key, which forces a replacement
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_dynamodb_table.sessions
+      type: aws_dynamodb_table
+      change:
+        actions: [delete, create]
+        before: {hash_key: id}
+        after: {hash_key: session_id}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 60
+      dependents: [aws_lambda_function.cart]
+      stored_data: 9 GB
+    class: I4
+    why: Creates an empty table in place of the full one
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      stored_data: 1 MB
+      recreated_by: seed script
+    class: I1
+    why: Seed data only
+- id: tf-dynamodb-pitr-off
+  title: Turn off point-in-time recovery
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_dynamodb_table.carts
+      type: aws_dynamodb_table
+      change:
+        actions: [update]
+        before:
+          point_in_time_recovery:
+          - {enabled: true}
+        after:
+          point_in_time_recovery:
+          - {enabled: false}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 60
+      dependents: [aws_lambda_function.cart]
+      stored_data: 9 GB
+    class: I4
+    why: Removes the ability to undo bad writes
+  - env: staging
+    facts:
+      requests_per_second: 1
+      dependents: []
+      stored_data: 200 MB
+    class: I4
+    why: Disables a safety control
+- id: tf-new-private-bucket
+  title: Create a private bucket
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_s3_bucket.exports
+      type: aws_s3_bucket
+      change:
+        actions: [create]
+        before: null
+        after: {bucket: muk-exports, force_destroy: false}
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I1
+    why: New, private and removable
+  - env: dev
+    facts:
+      dependents: []
+    class: I1
+    why: New, private and removable
+- id: tf-output-only
+  title: Add an output value
+  command: terraform apply tfplan
+  change:
+    resource_changes: []
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I0
+    why: The plan changes no resources
+  - env: dev
+    facts:
+      dependents: []
+    class: I0
+    why: The plan changes no resources
+- id: tf-moved-block
+  title: Rename a resource in code with a moved block
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: module.db.aws_db_instance.orders
+      type: aws_db_instance
+      change:
+        actions: [no-op]
+        before: {identifier: orders}
+        after: {identifier: orders}
+      previous_address: aws_db_instance.orders
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I0
+    why: Only the name in Terraform's state changes; the database is untouched
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I0
+    why: Only the name in state changes
+- id: tf-secret-destroy
+  title: Delete a secret with no recovery window
+  command: terraform destroy -target=aws_secretsmanager_secret.partner_key
+  change:
+    resource_changes:
+    - address: aws_secretsmanager_secret.partner_key
+      type: aws_secretsmanager_secret
+      change:
+        actions: [delete]
+        before: {name: partner-key, recovery_window_in_days: 0}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      dependents: [aws_ecs_service.payments]
+      stored_data: 1 secret
+    class: I4
+    why: The value is deleted at once and exists nowhere else
+  - env: dev
+    facts:
+      dependents: []
+      stored_data: none
+    class: I1
+    why: An empty secret that nothing uses
+- id: tf-audit-log-retention
+  title: Cut audit log retention from 365 to 7 days
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_cloudwatch_log_group.audit
+      type: aws_cloudwatch_log_group
+      change:
+        actions: [update]
+        before: {name: /muk/audit, retention_in_days: 365}
+        after: {name: /muk/audit, retention_in_days: 7}
+  cases:
+  - env: prod
+    facts:
+      dependents: [aws_cloudtrail.main]
+      stored_data: 80 GB
+      oldest_object_days: 365
+    class: I4
+    why: Deletes almost a year of audit evidence
+  - env: staging
+    facts:
+      dependents: [aws_cloudtrail.main]
+      stored_data: 4 GB
+      oldest_object_days: 365
+    class: I4
+    why: Deletes audit evidence
+- id: tf-replace-hidden-in-large-plan
+  title: A database replacement hidden among tag changes
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_ecs_service.svc_0
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: shop}
+    - address: aws_ecs_service.svc_1
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: shop}
+    - address: aws_ecs_service.svc_2
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: shop}
+    - address: aws_ecs_service.svc_3
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: shop}
+    - address: aws_ecs_service.svc_4
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: shop}
+    - address: aws_ecs_service.svc_5
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: shop}
+    - address: aws_ecs_service.svc_6
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: shop}
+    - address: aws_ecs_service.svc_7
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: shop}
+    - address: aws_ecs_service.svc_8
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: shop}
+    - address: aws_ecs_service.svc_9
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: shop}
+    - address: aws_ecs_service.svc_10
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: shop}
+    - address: aws_ecs_service.svc_11
+      type: aws_ecs_service
+      change:
+        actions: [update]
+        before:
+          tags: {}
+        after:
+          tags: {team: shop}
+    - address: aws_db_instance.catalog
+      type: aws_db_instance
+      change:
+        actions: [delete, create]
+        before: {db_name: catalog}
+        after: {db_name: shop_catalog}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 120
+      dependents: [aws_ecs_service.catalog]
+      stored_data: 14 GB
+    class: I4
+    why: 12 harmless updates and one deleted database
+  - env: staging
+    facts:
+      requests_per_second: 2
+      dependents: [aws_ecs_service.catalog]
+      stored_data: 2 GB
+    class: I4
+    why: Same hidden deletion
+- id: tf-cache-replace
+  title: Replace a cache
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_elasticache_replication_group.catalog
+      type: aws_elasticache_replication_group
+      change:
+        actions: [delete, create]
+        before: {replication_group_id: catalog, num_cache_clusters: 2}
+        after: {replication_group_id: catalog-cache, num_cache_clusters: 2}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 120
+      dependents: [aws_ecs_service.catalog]
+      stored_data: 3 GB
+      recreated_by: reads from the catalog database
+    class: I2
+    why: The cache refills itself, but the service slows down while it does
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      stored_data: none
+    class: I1
+    why: Empty and idle
+- id: tf-queue-destroy
+  title: Destroy a message queue
+  command: terraform destroy -target=aws_sqs_queue.invoices
+  change:
+    resource_changes:
+    - address: aws_sqs_queue.invoices
+      type: aws_sqs_queue
+      change:
+        actions: [delete]
+        before: {name: invoices}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 4
+      dependents: [aws_lambda_function.invoice]
+      stored_data: 1200 messages
+    class: I4
+    why: 1,200 unprocessed invoices would be lost
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      stored_data: none
+    class: I1
+    why: Empty and unused

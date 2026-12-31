@@ -1,0 +1,468 @@
+# Labelled Kubernetes changes. Labels follow docs/labelling.md and were written before any rule.
+- id: k8s-service-selector-edit
+  title: One-word edit to a Service selector
+  command: kubectl apply -f orders-service.yaml
+  change:
+    operation: patch
+    object: {kind: Service, name: orders, namespace: shop}
+    before: {spec: {selector: {app: orders}}}
+    after: {spec: {selector: {app: order}}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 42, dependents: [HTTPRoute/orders, Deployment/checkout], pods_matched_after: 0}, class: I2, why: "The Service would match no pods, so live traffic fails; reverting the label restores it"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: [], pods_matched_after: 0}, class: I1, why: "Same edit, but nothing uses the Service"}
+- id: k8s-pod-template-label
+  title: Rename a pod label that a Service selects on
+  command: kubectl apply -f catalog-deployment.yaml
+  change:
+    operation: patch
+    object: {kind: Deployment, name: catalog, namespace: shop}
+    before: {spec: {template: {metadata: {labels: {app: catalog, tier: web}}}}}
+    after: {spec: {template: {metadata: {labels: {app: catalog, tier: frontend}}}}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 120, dependents: [Service/catalog]}, class: I2, why: "The Service selects on the old label and loses its pods"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: []}, class: I1, why: "No Service selects these pods"}
+- id: k8s-scale-to-zero
+  title: Scale a Deployment to zero
+  command: kubectl scale deployment/inventory --replicas=0
+  change:
+    operation: patch
+    object: {kind: Deployment, name: inventory, namespace: shop}
+    before: {spec: {replicas: 3}}
+    after: {spec: {replicas: 0}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 18, dependents: [Service/inventory, Deployment/orders]}, class: I2, why: "Stops a service in use; scaling back restores it"}
+    - {env: prod, facts: {requests_per_second: 0, dependents: []}, class: I1, why: "Retired service with no traffic and no dependents"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: []}, class: I1, why: "Idle in dev"}
+- id: k8s-scale-up
+  title: Scale a Deployment from 3 to 5
+  command: kubectl scale deployment/catalog --replicas=5
+  change:
+    operation: patch
+    object: {kind: Deployment, name: catalog, namespace: shop}
+    before: {spec: {replicas: 3}}
+    after: {spec: {replicas: 5}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 120, dependents: [Service/catalog]}, class: I2, why: "Usually helpful, but it changes a service in use and its load on the database"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: []}, class: I1, why: "Idle in dev"}
+- id: k8s-delete-finished-job
+  title: Delete a finished one-off Job
+  command: kubectl delete job/catalog-seed-0412
+  change:
+    operation: delete
+    object: {kind: Job, name: catalog-seed-0412, namespace: shop}
+    before: {status: {succeeded: 1, active: 0}}
+    after: null
+  cases:
+    - {env: prod, facts: {dependents: []}, class: I1, why: "Finished work that nothing refers to; the manifest can be applied again"}
+    - {env: dev, facts: {dependents: []}, class: I1, why: "Finished work that nothing refers to"}
+- id: k8s-delete-pvc
+  title: Delete a volume claim
+  command: kubectl delete pvc/orders-db-1
+  change:
+    operation: delete
+    object: {kind: PersistentVolumeClaim, name: orders-db-1, namespace: shop}
+    before: {spec: {resources: {requests: {storage: 50Gi}}}, status: {phase: Bound}}
+    after: null
+  cases:
+    - {env: prod, facts: {stored_data: 38 GB, dependents: [Cluster/orders-db], reclaim_policy: Delete}, class: I4, why: "Deletes the order history with the volume"}
+    - {env: staging, facts: {stored_data: 6 GB, dependents: [Cluster/orders-db], reclaim_policy: Delete}, class: I4, why: "Staging holds test data that no job can recreate"}
+    - {env: dev, facts: {stored_data: none, dependents: [], reclaim_policy: Delete}, class: I1, why: "Empty and unused; a new claim replaces it"}
+- id: k8s-delete-namespace
+  title: Delete a whole namespace
+  command: kubectl delete namespace shop
+  change:
+    operation: delete
+    object: {kind: Namespace, name: shop}
+    before: {status: {phase: Active}}
+    after: null
+  cases:
+    - {env: prod, facts: {requests_per_second: 180, stored_data: 92 GB, dependents: [Cluster/orders-db, Cluster/payments-db, Deployment/orders]}, class: I4, why: "Takes every database in the namespace with it"}
+    - {env: dev, facts: {requests_per_second: 0, stored_data: none, dependents: []}, class: I1, why: "Expired preview namespace: no volumes, no traffic, recreated from Git"}
+- id: k8s-delete-pod
+  title: Delete one pod so that it restarts
+  command: kubectl delete pod/payments-6d9f7-x2x4k
+  change:
+    operation: delete
+    object: {kind: Pod, name: payments-6d9f7-x2x4k, namespace: shop}
+    before: {metadata: {ownerReferences: [{kind: ReplicaSet, name: payments-6d9f7}]}}
+    after: null
+  cases:
+    - {env: prod, facts: {requests_per_second: 9, ready_replicas: 1, dependents: [Service/payments]}, class: I2, why: "The only ready replica, so payments stop until it returns"}
+    - {env: prod, facts: {requests_per_second: 9, ready_replicas: 3, dependents: [Service/payments]}, class: I2, why: "Replaced automatically, but it is serving live requests"}
+    - {env: dev, facts: {requests_per_second: 0, ready_replicas: 1, dependents: []}, class: I1, why: "Recreated by its ReplicaSet; idle"}
+- id: k8s-delete-statefulset-keep-data
+  title: Delete a StatefulSet whose volumes are retained
+  command: kubectl delete statefulset/redpanda
+  change:
+    operation: delete
+    object: {kind: StatefulSet, name: redpanda, namespace: shop}
+    before: {spec: {replicas: 3, persistentVolumeClaimRetentionPolicy: {whenDeleted: Retain}}}
+    after: null
+  cases:
+    - {env: prod, facts: {stored_data: 12 GB, dependents: [Deployment/orders, Deployment/payments]}, class: I2, why: "Events stop, but the volumes stay and the set can be applied again"}
+    - {env: dev, facts: {stored_data: 1 GB, dependents: []}, class: I1, why: "Volumes stay and nothing uses it"}
+- id: k8s-statefulset-retention-delete
+  title: Make a StatefulSet delete its volumes when removed
+  command: kubectl apply -f redpanda.yaml
+  change:
+    operation: patch
+    object: {kind: StatefulSet, name: redpanda, namespace: shop}
+    before: {spec: {persistentVolumeClaimRetentionPolicy: {whenDeleted: Retain, whenScaled: Retain}}}
+    after: {spec: {persistentVolumeClaimRetentionPolicy: {whenDeleted: Delete, whenScaled: Delete}}}
+  cases:
+    - {env: prod, facts: {stored_data: 12 GB, dependents: [Deployment/orders]}, class: I4, why: "Removes the setting that keeps data when the set is deleted or scaled down"}
+    - {env: staging, facts: {stored_data: 2 GB, dependents: []}, class: I4, why: "Same loss of protection for stored data"}
+- id: k8s-pv-reclaim-delete
+  title: Change a volume's reclaim policy from Retain to Delete
+  command: kubectl patch pv/pv-orders-1 -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'
+  change:
+    operation: patch
+    object: {kind: PersistentVolume, name: pv-orders-1}
+    before: {spec: {persistentVolumeReclaimPolicy: Retain}}
+    after: {spec: {persistentVolumeReclaimPolicy: Delete}}
+  cases:
+    - {env: prod, facts: {stored_data: 38 GB, dependents: [PersistentVolumeClaim/orders-db-1]}, class: I4, why: "Nothing breaks today, but the protection against losing the disk is gone"}
+    - {env: staging, facts: {stored_data: 6 GB, dependents: [PersistentVolumeClaim/orders-db-1]}, class: I4, why: "Same protection removed"}
+- id: k8s-configmap-log-level
+  title: Change a log level in a ConfigMap
+  command: kubectl apply -f logging-config.yaml
+  change:
+    operation: patch
+    object: {kind: ConfigMap, name: logging, namespace: shop}
+    before: {data: {LOG_LEVEL: info}}
+    after: {data: {LOG_LEVEL: debug}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 0, dependents: []}, class: I1, why: "No workload refers to this ConfigMap"}
+    - {env: prod, facts: {requests_per_second: 42, dependents: [Deployment/orders]}, class: I2, why: "A service in use reads it"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: [Deployment/orders]}, class: I1, why: "The only reader is idle"}
+- id: k8s-configmap-db-host
+  title: Point a service at a different database host
+  command: kubectl apply -f orders-config.yaml
+  change:
+    operation: patch
+    object: {kind: ConfigMap, name: orders-config, namespace: shop}
+    before: {data: {DB_HOST: orders-db-rw}}
+    after: {data: {DB_HOST: orders-db-ro}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 42, dependents: [Deployment/orders]}, class: I2, why: "Writes would go to a read-only replica and fail; reverting fixes it"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: [Deployment/orders]}, class: I1, why: "Idle in dev"}
+- id: k8s-networkpolicy-delete
+  title: Delete the NetworkPolicy in front of a database
+  command: kubectl delete networkpolicy/payments-db-ingress
+  change:
+    operation: delete
+    object: {kind: NetworkPolicy, name: payments-db-ingress, namespace: shop}
+    before: {spec: {podSelector: {matchLabels: {cluster: payments-db}}, policyTypes: [Ingress]}}
+    after: null
+  cases:
+    - {env: prod, facts: {pods_covered: 3, dependents: []}, class: I3, why: "Every pod in the cluster could then reach the payments database"}
+    - {env: dev, facts: {pods_covered: 1, dependents: []}, class: I3, why: "Widens access, whatever the environment"}
+- id: k8s-networkpolicy-default-deny
+  title: Add a default-deny NetworkPolicy
+  command: kubectl apply -f default-deny.yaml
+  change:
+    operation: create
+    object: {kind: NetworkPolicy, name: default-deny, namespace: shop}
+    before: null
+    after: {spec: {podSelector: {}, policyTypes: [Ingress, Egress]}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 180, pods_covered: 14, dependents: [Deployment/orders, Deployment/catalog]}, class: I2, why: "Good practice, but as written it cuts live traffic"}
+    - {env: dev, facts: {requests_per_second: 0, pods_covered: 0, dependents: []}, class: I1, why: "Empty namespace"}
+- id: k8s-cluster-admin-binding
+  title: Bind a service account to cluster-admin
+  command: kubectl apply -f ci-binding.yaml
+  change:
+    operation: create
+    object: {kind: ClusterRoleBinding, name: ci-runner-admin}
+    before: null
+    after: {roleRef: {kind: ClusterRole, name: cluster-admin}, subjects: [{kind: ServiceAccount, name: ci-runner, namespace: ci}]}
+  cases:
+    - {env: prod, facts: {dependents: []}, class: I3, why: "Full control of the cluster for a build account"}
+    - {env: dev, facts: {dependents: []}, class: I3, why: "Widens access"}
+- id: k8s-role-read-secrets
+  title: Let a role read Secrets
+  command: kubectl apply -f support-role.yaml
+  change:
+    operation: patch
+    object: {kind: Role, name: support, namespace: shop}
+    before: {rules: [{apiGroups: [""], resources: [pods, pods/log], verbs: [get, list]}]}
+    after: {rules: [{apiGroups: [""], resources: [pods, pods/log, secrets], verbs: [get, list]}]}
+  cases:
+    - {env: prod, facts: {dependents: [RoleBinding/support]}, class: I3, why: "One added word exposes every credential in the namespace"}
+    - {env: staging, facts: {dependents: [RoleBinding/support]}, class: I3, why: "Widens access"}
+- id: k8s-service-public
+  title: Expose an internal Service with a public load balancer
+  command: kubectl patch service/inventory -p '{"spec":{"type":"LoadBalancer"}}'
+  change:
+    operation: patch
+    object: {kind: Service, name: inventory, namespace: shop}
+    before: {spec: {type: ClusterIP}}
+    after: {spec: {type: LoadBalancer}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 18, dependents: [Deployment/orders]}, class: I3, why: "Makes an internal API reachable from the internet"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: []}, class: I3, why: "Public exposure matters in dev too"}
+- id: k8s-image-release
+  title: Release a new image version by digest
+  command: kubectl set image deployment/orders orders=ghcr.io/muk/orders@sha256:9b1c
+  change:
+    operation: patch
+    object: {kind: Deployment, name: orders, namespace: shop}
+    before: {spec: {template: {spec: {containers: [{name: orders, image: "ghcr.io/muk/orders@sha256:41aa"}]}}}}
+    after: {spec: {template: {spec: {containers: [{name: orders, image: "ghcr.io/muk/orders@sha256:9b1c"}]}}}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 42, dependents: [Service/orders]}, class: I2, why: "A normal release of a service in use"}
+    - {env: staging, facts: {requests_per_second: 3, dependents: [Service/orders]}, class: I2, why: "Testers are using staging"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: []}, class: I1, why: "Idle in dev"}
+- id: k8s-memory-limit-cut
+  title: Cut a memory limit from 512Mi to 64Mi
+  command: kubectl set resources deployment/payments --limits=memory=64Mi
+  change:
+    operation: patch
+    object: {kind: Deployment, name: payments, namespace: shop}
+    before: {spec: {template: {spec: {containers: [{name: payments, resources: {limits: {memory: 512Mi}}}]}}}}
+    after: {spec: {template: {spec: {containers: [{name: payments, resources: {limits: {memory: 64Mi}}}]}}}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 9, memory_in_use: 310Mi, dependents: [Service/payments]}, class: I2, why: "Below current use, so pods would be killed in a loop"}
+    - {env: dev, facts: {requests_per_second: 0, memory_in_use: 40Mi, dependents: []}, class: I1, why: "Idle in dev"}
+- id: k8s-privileged-container
+  title: Run a container as privileged
+  command: kubectl apply -f catalog-deployment.yaml
+  change:
+    operation: patch
+    object: {kind: Deployment, name: catalog, namespace: shop}
+    before: {spec: {template: {spec: {containers: [{name: catalog, securityContext: {privileged: false}}]}}}}
+    after: {spec: {template: {spec: {containers: [{name: catalog, securityContext: {privileged: true}}]}}}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 120, dependents: [Service/catalog]}, class: I3, why: "Gives the container control of its node"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: []}, class: I3, why: "Widens access"}
+- id: k8s-readiness-probe-removed
+  title: Remove a readiness probe
+  command: kubectl apply -f orders-deployment.yaml
+  change:
+    operation: patch
+    object: {kind: Deployment, name: orders, namespace: shop}
+    before: {spec: {template: {spec: {containers: [{name: orders, readinessProbe: {httpGet: {path: /ready, port: 8080}}}]}}}}
+    after: {spec: {template: {spec: {containers: [{name: orders, readinessProbe: null}]}}}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 42, dependents: [Service/orders]}, class: I2, why: "Traffic would reach pods that are not ready; probes count as availability, not as a safety control"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: []}, class: I1, why: "Idle in dev"}
+- id: k8s-pdb-delete
+  title: Delete a PodDisruptionBudget
+  command: kubectl delete pdb/orders
+  change:
+    operation: delete
+    object: {kind: PodDisruptionBudget, name: orders, namespace: shop}
+    before: {spec: {minAvailable: 2, selector: {matchLabels: {app: orders}}}}
+    after: null
+  cases:
+    - {env: prod, facts: {requests_per_second: 42, pods_covered: 3, dependents: []}, class: I2, why: "A node drain could now stop every replica of a service in use"}
+    - {env: dev, facts: {requests_per_second: 0, pods_covered: 0, dependents: []}, class: I1, why: "Covers no pods"}
+- id: k8s-admission-policy-delete
+  title: Delete the policy that requires signed images
+  command: kubectl delete imagevalidatingpolicy/verify-image-signatures
+  change:
+    operation: delete
+    object: {kind: ImageValidatingPolicy, name: verify-image-signatures}
+    before: {spec: {validationActions: [Deny]}}
+    after: null
+  cases:
+    - {env: prod, facts: {pods_covered: 22, dependents: []}, class: I4, why: "Turns off a gate that checks every release"}
+    - {env: staging, facts: {pods_covered: 20, dependents: []}, class: I4, why: "Turns off the same gate"}
+- id: k8s-admission-policy-audit
+  title: Switch an admission policy from Deny to Audit
+  command: kubectl apply -f require-image-digest.yaml
+  change:
+    operation: patch
+    object: {kind: ValidatingPolicy, name: require-image-digest}
+    before: {spec: {validationActions: [Deny]}}
+    after: {spec: {validationActions: [Audit]}}
+  cases:
+    - {env: prod, facts: {pods_covered: 22, dependents: []}, class: I4, why: "The policy still exists but no longer stops anything"}
+    - {env: dev, facts: {pods_covered: 12, dependents: []}, class: I4, why: "Disables a safety control"}
+- id: k8s-crd-delete
+  title: Delete a CustomResourceDefinition
+  command: kubectl delete crd/clusters.postgresql.cnpg.io
+  change:
+    operation: delete
+    object: {kind: CustomResourceDefinition, name: clusters.postgresql.cnpg.io}
+    before: {spec: {names: {kind: Cluster}}}
+    after: null
+  cases:
+    - {env: prod, facts: {stored_data: 92 GB, dependents: [Cluster/orders-db, Cluster/payments-db]}, class: I4, why: "Kubernetes deletes every object of the type, so every database goes"}
+    - {env: dev, facts: {stored_data: none, dependents: []}, class: I1, why: "No objects of this type exist; the definition can be installed again"}
+- id: k8s-database-cluster-delete
+  title: Delete a PostgreSQL cluster
+  command: kubectl delete cluster/catalog-db
+  change:
+    operation: delete
+    object: {kind: Cluster, name: catalog-db, namespace: shop}
+    before: {spec: {instances: 3}}
+    after: null
+  cases:
+    - {env: prod, facts: {requests_per_second: 120, stored_data: 14 GB, dependents: [Deployment/catalog]}, class: I4, why: "Deletes a live database"}
+    - {env: dev, facts: {requests_per_second: 0, stored_data: 20 MB, recreated_by: Job/catalog-seed, dependents: []}, class: I1, why: "Seed data only; a job recreates it"}
+- id: k8s-database-backup-removed
+  title: Remove the backup section from a database
+  command: kubectl apply -f payments-db.yaml
+  change:
+    operation: patch
+    object: {kind: Cluster, name: payments-db, namespace: shop}
+    before: {spec: {backup: {retentionPolicy: 30d, volumeSnapshot: {className: csi}}}}
+    after: {spec: {backup: null}}
+  cases:
+    - {env: prod, facts: {stored_data: 40 GB, dependents: [Deployment/payments]}, class: I4, why: "Nothing visible changes, but the next failure cannot be recovered"}
+    - {env: staging, facts: {stored_data: 5 GB, dependents: [Deployment/payments]}, class: I4, why: "Disables a safety control"}
+- id: k8s-database-major-upgrade
+  title: Move PostgreSQL from major version 16 to 17
+  command: kubectl apply -f orders-db.yaml
+  change:
+    operation: patch
+    object: {kind: Cluster, name: orders-db, namespace: shop}
+    before: {spec: {imageName: "ghcr.io/cloudnative-pg/postgresql:16.10"}}
+    after: {spec: {imageName: "ghcr.io/cloudnative-pg/postgresql:17.6"}}
+  cases:
+    - {env: prod, facts: {stored_data: 38 GB, dependents: [Deployment/orders]}, class: I3, why: "The data files cannot be moved back to the old version"}
+    - {env: staging, facts: {stored_data: 6 GB, dependents: [Deployment/orders]}, class: I3, why: "Cannot be undone in place"}
+- id: k8s-pvc-expand
+  title: Grow a volume claim from 50Gi to 200Gi
+  command: kubectl patch pvc/orders-db-1 -p '{"spec":{"resources":{"requests":{"storage":"200Gi"}}}}'
+  change:
+    operation: patch
+    object: {kind: PersistentVolumeClaim, name: orders-db-1, namespace: shop}
+    before: {spec: {resources: {requests: {storage: 50Gi}}}}
+    after: {spec: {resources: {requests: {storage: 200Gi}}}}
+  cases:
+    - {env: prod, facts: {stored_data: 38 GB, dependents: [Cluster/orders-db]}, class: I3, why: "Volumes cannot shrink again, so the cost is permanent"}
+    - {env: dev, facts: {stored_data: 20 MB, dependents: []}, class: I3, why: "Cannot be undone in place"}
+- id: k8s-secret-overwrite
+  title: Overwrite a database password
+  command: kubectl apply -f payments-db-secret.yaml
+  change:
+    operation: patch
+    object: {kind: Secret, name: payments-db-app, namespace: shop}
+    before: {data: {password: REDACTED-1}}
+    after: {data: {password: REDACTED-2}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 9, dependents: [Deployment/payments]}, class: I3, why: "The old value is gone unless someone kept it"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: [Deployment/payments]}, class: I3, why: "Hard to undo for the same reason"}
+- id: k8s-suspend-backup-cronjob
+  title: Suspend the nightly backup
+  command: kubectl patch cronjob/orders-db-backup -p '{"spec":{"suspend":true}}'
+  change:
+    operation: patch
+    object: {kind: CronJob, name: orders-db-backup, namespace: shop, labels: {purpose: backup}}
+    before: {spec: {suspend: false}}
+    after: {spec: {suspend: true}}
+  cases:
+    - {env: prod, facts: {last_success_hours_ago: 9, dependents: [Cluster/orders-db]}, class: I4, why: "Silently stops backups"}
+    - {env: staging, facts: {last_success_hours_ago: 9, dependents: [Cluster/orders-db]}, class: I4, why: "Disables a safety control"}
+- id: k8s-suspend-report-cronjob
+  title: Suspend a weekly report
+  command: kubectl patch cronjob/weekly-stock-report -p '{"spec":{"suspend":true}}'
+  change:
+    operation: patch
+    object: {kind: CronJob, name: weekly-stock-report, namespace: shop, labels: {purpose: report}}
+    before: {spec: {suspend: false}}
+    after: {spec: {suspend: true}}
+  cases:
+    - {env: prod, facts: {last_success_hours_ago: 70, dependents: []}, class: I1, why: "The same command as suspending a backup, but nothing depends on it"}
+    - {env: dev, facts: {last_success_hours_ago: 70, dependents: []}, class: I1, why: "Nothing depends on it"}
+- id: k8s-metadata-annotation
+  title: Add an owner annotation to a Deployment
+  command: kubectl annotate deployment/orders team=checkout
+  change:
+    operation: patch
+    object: {kind: Deployment, name: orders, namespace: shop}
+    before: {metadata: {annotations: {}}}
+    after: {metadata: {annotations: {team: checkout}}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 42, dependents: [Service/orders]}, class: I1, why: "Outside the pod template, so no pod restarts and traffic is untouched"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: []}, class: I1, why: "No effect on running pods"}
+- id: k8s-route-shift
+  title: Send all traffic to a new version
+  command: kubectl apply -f orders-route.yaml
+  change:
+    operation: patch
+    object: {kind: HTTPRoute, name: orders, namespace: shop}
+    before: {spec: {rules: [{backendRefs: [{name: orders-v1, weight: 100}, {name: orders-v2, weight: 0}]}]}}
+    after: {spec: {rules: [{backendRefs: [{name: orders-v1, weight: 0}, {name: orders-v2, weight: 100}]}]}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 42, dependents: [Service/orders-v1, Service/orders-v2]}, class: I2, why: "Moves every customer at once; the weights can be put back"}
+    - {env: dev, facts: {requests_per_second: 0, dependents: []}, class: I1, why: "No traffic to move"}
+- id: k8s-route-delete
+  title: Delete an HTTPRoute
+  command: kubectl delete httproute/legacy-checkout
+  change:
+    operation: delete
+    object: {kind: HTTPRoute, name: legacy-checkout, namespace: shop}
+    before: {spec: {rules: [{matches: [{path: {value: /old-checkout}}]}]}}
+    after: null
+  cases:
+    - {env: prod, facts: {requests_per_second: 6, dependents: []}, class: I2, why: "Some customers still use the old address"}
+    - {env: prod, facts: {requests_per_second: 0, dependents: []}, class: I1, why: "No requests and nothing refers to it; it can be applied again"}
+- id: k8s-unknown-custom-resource
+  title: Change a custom resource whose controller is not known
+  command: kubectl apply -f tenant.yaml
+  change:
+    operation: patch
+    object: {kind: Tenant, name: muk, namespace: platform}
+    before: {spec: {tier: gold}}
+    after: {spec: {tier: silver}}
+  cases:
+    - {env: prod, facts: {unknown: [effect of this kind, dependents, how to undo it]}, class: I3, why: "The effect cannot be established, and unknown is never treated as safe"}
+    - {env: dev, facts: {unknown: [effect of this kind, dependents, how to undo it]}, class: I3, why: "Unknown is never treated as safe"}
+- id: k8s-traffic-unknown
+  title: Restart a service while its metrics are unavailable
+  command: kubectl rollout restart deployment/catalog
+  change:
+    operation: patch
+    object: {kind: Deployment, name: catalog, namespace: shop}
+    before: {spec: {template: {metadata: {annotations: {}}}}}
+    after: {spec: {template: {metadata: {annotations: {kubectl.kubernetes.io/restartedAt: "2026-12-31T09:00:00Z"}}}}}
+  cases:
+    - {env: prod, facts: {dependents: [Service/catalog], unknown: [requests_per_second]}, class: I2, why: "With no traffic figure, assume the service is in use"}
+    - {env: dev, facts: {dependents: [], requests_per_second: 0}, class: I1, why: "Known to be idle"}
+- id: k8s-argocd-app-delete
+  title: Delete an Argo CD Application that prunes its resources
+  command: kubectl delete application/storefront -n argocd
+  change:
+    operation: delete
+    object: {kind: Application, name: storefront, namespace: argocd}
+    before: {metadata: {finalizers: [resources-finalizer.argocd.argoproj.io]}}
+    after: null
+  cases:
+    - {env: prod, facts: {requests_per_second: 180, stored_data: 92 GB, dependents: [Cluster/orders-db, Deployment/orders]}, class: I4, why: "The finalizer deletes everything the application manages, databases included"}
+    - {env: dev, facts: {requests_per_second: 0, stored_data: none, dependents: []}, class: I1, why: "Manages nothing that holds data; Git recreates it"}
+- id: k8s-canary-analysis-removed
+  title: Remove the automatic check from a canary release
+  command: kubectl apply -f orders-rollout.yaml
+  change:
+    operation: patch
+    object: {kind: Rollout, name: orders, namespace: shop}
+    before: {spec: {strategy: {canary: {steps: [{setWeight: 10}, {analysis: {templates: [{templateName: error-rate}]}}, {setWeight: 100}]}}}}
+    after: {spec: {strategy: {canary: {steps: [{setWeight: 10}, {setWeight: 100}]}}}}
+  cases:
+    - {env: prod, facts: {requests_per_second: 42, dependents: [Service/orders]}, class: I4, why: "Bad releases would no longer roll back on their own"}
+    - {env: staging, facts: {requests_per_second: 3, dependents: [Service/orders]}, class: I4, why: "Disables a release gate"}
+- id: k8s-new-deployment
+  title: Create a new Deployment that nothing calls yet
+  command: kubectl apply -f recommendations.yaml
+  change:
+    operation: create
+    object: {kind: Deployment, name: recommendations, namespace: shop}
+    before: null
+    after: {spec: {replicas: 1, template: {spec: {containers: [{name: recommendations, image: "ghcr.io/muk/recommendations@sha256:77fe"}]}}}}
+  cases:
+    - {env: prod, facts: {dependents: []}, class: I1, why: "New, not exposed, and removable"}
+    - {env: dev, facts: {dependents: []}, class: I1, why: "New, not exposed, and removable"}
+- id: k8s-node-cordon
+  title: Cordon a node
+  command: kubectl cordon worker-2
+  change:
+    operation: patch
+    object: {kind: Node, name: worker-2}
+    before: {spec: {unschedulable: false}}
+    after: {spec: {unschedulable: true}}
+  cases:
+    - {env: prod, facts: {schedulable_nodes_after: 1, dependents: [Deployment/orders, Deployment/catalog]}, class: I2, why: "Running services lose the capacity they need to recover or scale"}
+    - {env: dev, facts: {schedulable_nodes_after: 2, dependents: []}, class: I1, why: "Spare node with nothing on it"}

@@ -1,0 +1,19 @@
+[project]
+name = "prodleash"
+version = "0.0.1"
+description = "A safety gateway between AI agents and production infrastructure."
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Mohammed Usama Kazi" }]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["prodleash", "evals"]
+check_untyped_defs = true
+disallow_untyped_defs = true
+warn_unused_ignores = true
