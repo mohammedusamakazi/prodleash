@@ -83,6 +83,8 @@ def make_plan(proposal: Proposal, target: Target, api: KubeApi, traffic: Traffic
     p = proposal
     if p.kind == "Secret":
         raise Refused("secret values do not pass through ProdLeash")
+    if hidden := _bookkeeping(p.patch or p.manifest or {}):
+        raise Refused(f"the proposal sets {', '.join(hidden)}, which only the cluster should write")
     try:
         _, namespaced = api.resource(p.api_version, p.kind)
     except ApiError as error:
@@ -117,6 +119,15 @@ def make_plan(proposal: Proposal, target: Target, api: KubeApi, traffic: Traffic
     meta = (live or {}).get("metadata") or {}
     version = f"{meta['uid']}/{meta['resourceVersion']}" if live is not None else None
     return Plan(change, facts, environment, tuple(f"{r} in {r.namespace}" for r in sorted(outside)), version)
+
+
+def _bookkeeping(body: dict[str, Any]) -> list[str]:
+    """Fields that `tidy` leaves out. A proposal may not set them, because nobody would see it."""
+    meta = body.get("metadata", {})
+    if not isinstance(meta, dict) or not isinstance(notes := meta.get("annotations") or {}, dict):
+        return ["metadata"]
+    found = [k for k in ("status",) if k in body] + [k for k in NOISE if k in meta]
+    return found + [LAST_APPLIED] * (LAST_APPLIED in notes)
 
 
 def _group(api_version: str) -> str:

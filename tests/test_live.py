@@ -379,3 +379,19 @@ def test_a_production_address_is_found_through_a_config_map(cluster: Cluster) ->
     container = {"name": "c", "image": "postgres:17", "envFrom": [{"configMapRef": {"name": "where"}}]}
     body = create("Job", "batch/v1", spec={"template": {"spec": {"containers": [container]}}})
     assert cluster.plan(DEV, **body).environment is Environment.PROD
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"status": {"phase": "x"}},
+        {"status": None},
+        {"metadata": {"managedFields": [{}]}},
+        {"metadata": {"annotations": {"kubectl.kubernetes.io/last-applied-configuration": "{}"}}},
+        {"metadata": None},
+        {"metadata": {"annotations": "x"}},
+    ],
+)
+def test_a_proposal_cannot_set_what_nobody_would_be_shown(cluster: Cluster, patch: dict[str, Any]) -> None:
+    with pytest.raises(Refused, match="only the cluster"):
+        cluster.plan(**{**EDIT, "patch": patch})

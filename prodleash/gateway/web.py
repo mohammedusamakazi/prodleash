@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from prodleash.gateway.access import SESSION_SECONDS, Sessions
 from prodleash.gateway.service import NEEDED, Gateway, NotAllowed
 from prodleash.gateway.store import Row, expire
-from prodleash.impact import Outcome
+from prodleash.impact import MEANING, Impact, Outcome
 from prodleash.live.api import ApiError
 from prodleash.live.plan import Refused
 
@@ -140,6 +140,7 @@ def create_app(gateway: Gateway, sessions: Sessions, secure_cookie: bool = True)
         approvers = [g["person"] for g in given]
         return page(
             request, "change.html", 409 if problem else 200, c=row, approvers=approvers, problem=problem,
+            meaning=MEANING[Impact[row["impact"]]],
             needed=NEEDED.get(Outcome[row["outcome"]], 0),
             owner=gateway.owner(row["agent"]),
             may_approve=gateway.owner(row["agent"]) != name and name not in approvers,

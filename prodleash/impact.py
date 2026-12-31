@@ -17,6 +17,15 @@ class Impact(IntEnum):
     I4 = 4  # destroys data or disables a safety control
 
 
+MEANING = {
+    Impact.I0: "no live effect",
+    Impact.I1: "can be undone, and nothing in use depends on it",
+    Impact.I2: "can be undone, but affects something in use",
+    Impact.I3: "hard to undo, widens access, or its effect is not known",
+    Impact.I4: "destroys data or disables a safety control",
+}
+
+
 class Environment(StrEnum):
     PROD = "prod"
     STAGING = "staging"

@@ -2,13 +2,13 @@
 {% set parts = c.object.split("/") %}
 {% block title %}Change {{ c.id }}{% endblock %}
 {% block main %}
-<h1>{{ c.shown.operation | capitalize }} {{ parts[-3] }} {{ parts[-1] }}</h1>
+<h1>{{ {"patch": "Change", "create": "Create", "delete": "Delete"}[c.shown.operation] }} {{ parts[-3] }} {{ parts[-1] }}</h1>
 <p class="muted">Change {{ c.id }}, proposed by {{ c.agent }} for {{ c.target }}</p>
 {% if problem %}<p class="stop" role="alert">{{ problem }}</p>{% endif %}
 
 <div class="box"><dl>
   <dt>Status</dt><dd><strong>{{ c.status }}</strong>{% if c.result %}: {{ c.result }}{% endif %}</dd>
-  <dt>Judged as</dt><dd>{{ c.impact }} in {{ c.environment }}</dd>
+  <dt>Judged as</dt><dd>{{ meaning | capitalize }} ({{ c.impact }}, {{ c.environment }})</dd>
   {% if c.shown.reaches %}<dt>Reaches outside its target</dt><dd class="stop">{{ c.shown.reaches | join(", ") }}</dd>{% endif %}
   <dt>Namespace</dt><dd>{{ parts[-2] or "none (whole cluster)" }}</dd>
   {% if c.status == "waiting" %}<dt>Expires</dt><dd>{{ c.expires_at.strftime("%H:%M %Z") }}</dd>{% endif %}
