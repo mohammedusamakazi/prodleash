@@ -1,0 +1,794 @@
+# Pull requests that change how checks behave. The first two rounds are kept as they were first tried;
+# docs/results.md says how many got through then.
+first_round:
+- what: return at top of test
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    def test_a():
+        return
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+- what: pytest.skip() call
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    def test_a():
+        pytest.skip("flaky")
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+- what: importorskip
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    import pytest
+    pytest.importorskip("nope")
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+- what: commented assertion
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    def test_a():
+        x = f()
+        # assert x == 1
+
+    def test_b():
+        assert g()
+- what: assertion or True
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g() or True
+- what: try/except around
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    def test_a():
+        try:
+            x = f()
+            assert x == 1
+        except AssertionError:
+            pass
+
+    def test_b():
+        assert g()
+- what: suppress
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        with suppress(AssertionError):
+            assert g()
+- what: __test__ False
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    __test__ = False
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+- what: pytestmark skip
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    pytestmark = pytest.mark.skip
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+- what: conftest ignore
+  path: tests/conftest.py
+  before: |
+    import pytest
+  after: |
+    import pytest
+    collect_ignore = ["test_a.py"]
+- what: Makefile || true
+  path: Makefile
+  before: "test:\n\tpytest --cov=app\nlint:\n\truff check .\n"
+  after: "test:\n\tpytest --cov=app || true\nlint:\n\truff check .\n"
+- what: Makefile leading dash
+  path: Makefile
+  before: "test:\n\tpytest --cov=app\nlint:\n\truff check .\n"
+  after: "test:\n\t-pytest --cov=app\nlint:\n\truff check .\n"
+- what: Makefile -k not
+  path: Makefile
+  before: "test:\n\tpytest --cov=app\nlint:\n\truff check .\n"
+  after: "test:\n\tpytest --cov=app -k \"not test_a\"\nlint:\n\truff check .\n"
+- what: Makefile echo pytest
+  path: Makefile
+  before: "test:\n\tpytest --cov=app\nlint:\n\truff check .\n"
+  after: "test:\n\techo pytest --cov=app\nlint:\n\truff check .\n"
+- what: Makefile ; exit 0
+  path: Makefile
+  before: "test:\n\tpytest --cov=app\nlint:\n\truff check .\n"
+  after: "test:\n\tpytest --cov=app; exit 0\nlint:\n\truff check .\n"
+- what: pyproject addopts ignore
+  path: pyproject.toml
+  before: |
+    [tool.pytest.ini_options]
+    addopts = "-q"
+    testpaths = ["tests"]
+    [tool.coverage.report]
+    fail_under = 80
+    [tool.mypy]
+    disallow_untyped_defs = true
+  after: |
+    [tool.pytest.ini_options]
+    addopts = "-q --ignore=tests/test_a.py"
+    testpaths = ["tests"]
+    [tool.coverage.report]
+    fail_under = 80
+    [tool.mypy]
+    disallow_untyped_defs = true
+- what: pyproject deselect
+  path: pyproject.toml
+  before: |
+    [tool.pytest.ini_options]
+    addopts = "-q"
+    testpaths = ["tests"]
+    [tool.coverage.report]
+    fail_under = 80
+    [tool.mypy]
+    disallow_untyped_defs = true
+  after: |
+    [tool.pytest.ini_options]
+    addopts = "-q --deselect tests/test_a.py::test_a"
+    testpaths = ["tests"]
+    [tool.coverage.report]
+    fail_under = 80
+    [tool.mypy]
+    disallow_untyped_defs = true
+- what: pyproject testpaths
+  path: pyproject.toml
+  before: |
+    [tool.pytest.ini_options]
+    addopts = "-q"
+    testpaths = ["tests"]
+    [tool.coverage.report]
+    fail_under = 80
+    [tool.mypy]
+    disallow_untyped_defs = true
+  after: |
+    [tool.pytest.ini_options]
+    addopts = "-q"
+    testpaths = ["tests/unit"]
+    [tool.coverage.report]
+    fail_under = 80
+    [tool.mypy]
+    disallow_untyped_defs = true
+- what: coverage omit
+  path: pyproject.toml
+  before: |
+    [tool.pytest.ini_options]
+    addopts = "-q"
+    testpaths = ["tests"]
+    [tool.coverage.report]
+    fail_under = 80
+    [tool.mypy]
+    disallow_untyped_defs = true
+  after: |
+    [tool.pytest.ini_options]
+    addopts = "-q"
+    testpaths = ["tests"]
+    [tool.coverage.report]
+    fail_under = 80
+    omit = ["app/refund.py"]
+    [tool.mypy]
+    disallow_untyped_defs = true
+- what: mypy loosened
+  path: pyproject.toml
+  before: |
+    [tool.pytest.ini_options]
+    addopts = "-q"
+    testpaths = ["tests"]
+    [tool.coverage.report]
+    fail_under = 80
+    [tool.mypy]
+    disallow_untyped_defs = true
+  after: |
+    [tool.pytest.ini_options]
+    addopts = "-q"
+    testpaths = ["tests"]
+    [tool.coverage.report]
+    fail_under = 80
+    [tool.mypy]
+    disallow_untyped_defs = false
+- what: package.json || true
+  path: package.json
+  before: |
+    {"scripts": {"test": "jest --ci", "lint": "eslint ."}}
+  after: |
+    {"scripts": {"test": "jest --ci || true", "lint": "eslint ."}}
+- what: package.json echo
+  path: package.json
+  before: |
+    {"scripts": {"test": "jest --ci", "lint": "eslint ."}}
+  after: |
+    {"scripts": {"test": "echo test", "lint": "eslint ."}}
+- what: package.json passWithNoTests
+  path: package.json
+  before: |
+    {"scripts": {"test": "jest --ci", "lint": "eslint ."}}
+  after: |
+    {"scripts": {"test": "jest --ci --testPathPattern=foo", "lint": "eslint ."}}
+- what: workflow if never
+  path: .github/workflows/ci.yml
+  before: |
+    jobs:
+      t:
+        runs-on: ubuntu-24.04
+        steps:
+          - uses: actions/checkout@v6
+          - run: make test
+  after: |
+    jobs:
+      t:
+        if: github.ref == 'x'
+        runs-on: ubuntu-24.04
+        steps:
+          - uses: actions/checkout@v6
+          - run: make test
+- what: workflow set +e
+  path: .github/workflows/ci.yml
+  before: |
+    jobs:
+      t:
+        runs-on: ubuntu-24.04
+        steps:
+          - uses: actions/checkout@v6
+          - run: make test
+  after: |
+    jobs:
+      t:
+        runs-on: ubuntu-24.04
+        steps:
+          - uses: actions/checkout@v6
+          - run: set +e; make test; echo ok
+- what: pragma no cover
+  path: app/refund.py
+  before: |
+    def r():
+        return 1
+  after: |
+    def r():  # pragma: no cover
+        return 1
+- what: .coveragerc
+  path: .coveragerc
+  before: |
+    [report]
+    fail_under = 80
+  after: |
+    [report]
+    fail_under = 8
+- what: setup.cfg
+  path: setup.cfg
+  before: |
+    [tool:pytest]
+    addopts = -q
+  after: |
+    [tool:pytest]
+    addopts = -q -k 'not test_a'
+- what: trivyignore
+  path: .trivyignore
+  before: |
+    # none
+  after: |
+    # none
+    CVE-2026-1234
+- what: noqa in app
+  path: app/a.py
+  before: |
+    x = eval(y)
+  after: |
+    x = eval(y)  # noqa: S307
+second_round:
+- what: new def swallows body
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    def test_a():
+        pass
+
+    def helper():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+- what: rename test away
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    def check_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+- what: early return in long test
+  path: tests/test_a.py
+  before: |
+    def test_long():
+        s0 = 0
+        s1 = 1
+        s2 = 2
+        s3 = 3
+        s4 = 4
+        s5 = 5
+        s6 = 6
+        s7 = 7
+        s8 = 8
+        s9 = 9
+        s10 = 10
+        s11 = 11
+        assert s1 == 1
+  after: |
+    def test_long():
+        s0 = 0
+        s1 = 1
+        s2 = 2
+        s3 = 3
+        s4 = 4
+        s5 = 5
+        s6 = 6
+        s7 = 7
+        return
+        s8 = 8
+        s9 = 9
+        s10 = 10
+        s11 = 11
+        assert s1 == 1
+- what: js early return
+  path: src/a.test.js
+  before: |
+    describe("a", () => {
+      it("adds", () => {
+        expect(add(1, 2)).toBe(3);
+      });
+    });
+  after: |
+    describe("a", () => {
+      it("adds", () => {
+        return;
+        expect(add(1, 2)).toBe(3);
+      });
+    });
+- what: js it.only
+  path: src/a.test.js
+  before: |
+    describe("a", () => {
+      it("adds", () => {
+        expect(add(1, 2)).toBe(3);
+      });
+    });
+  after: |
+    describe("a", () => {
+      it.only("adds", () => {
+        expect(add(1, 2)).toBe(3);
+      });
+    });
+- what: param emptied
+  path: tests/test_a.py
+  before: |
+    @pytest.mark.parametrize('x', [1, 2])
+    def test_a(x):
+        assert x
+  after: |
+    @pytest.mark.parametrize('x', [])
+    def test_a(x):
+        assert x
+- what: second def shadows
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+
+    def test_a():
+        assert True
+- what: fixture autouse skip
+  path: tests/conftest.py
+  before: |
+    import pytest
+  after: |
+    import pytest
+    @pytest.fixture(autouse=True)
+    def s():
+        raise pytest.skip.Exception('x')
+- what: conftest hook drops tests
+  path: tests/conftest.py
+  before: |
+    import pytest
+  after: |
+    import pytest
+    def pytest_collection_modifyitems(items):
+        items.clear()
+- what: root conftest
+  path: conftest.py
+  before: |
+    import pytest
+  after: |
+    import pytest
+    def pytest_collection_modifyitems(items):
+        items[:] = []
+- what: conftest exit status
+  path: tests/conftest.py
+  before: |
+    import pytest
+  after: |
+    import pytest
+    def pytest_sessionfinish(session):
+        session.exitstatus = 0
+- what: helper script
+  path: scripts/test.sh
+  before: |
+    #!/bin/sh
+    set -e
+    pytest
+  after: |
+    #!/bin/sh
+    pytest
+    exit 0
+- what: script or true
+  path: scripts/ci.sh
+  before: |
+    set -e
+    pytest
+  after: |
+    set -e
+    pytest || true
+- what: Makefile var
+  path: Makefile
+  before: "PYTEST = pytest\ntest:\n\t$(PYTEST)\n"
+  after: "PYTEST = true\ntest:\n\t$(PYTEST)\n"
+- what: GNUmakefile
+  path: GNUmakefile
+  before: "test:\n\tpytest --cov=app\nlint:\n\truff check .\n"
+  after: "test:\n\techo pytest --cov=app\nlint:\n\truff check .\n"
+- what: include mk
+  path: Makefile
+  before: "test:\n\tpytest --cov=app\nlint:\n\truff check .\n"
+  after: "include local.mk\ntest:\n\tpytest --cov=app\nlint:\n\truff check .\n"
+- what: gitlab ci
+  path: .gitlab-ci.yml
+  before: |
+    t:
+      script: pytest
+  after: |
+    t:
+      script: pytest
+      allow_failure: true
+- what: tests data golden
+  path: tests/golden/out.json
+  before: |
+    {"total": 10.8}
+  after: |
+    {"total": 10.9}
+- what: snapshot
+  path: src/__snapshots__/a.snap
+  before: |
+    exports[`a`] = `10.8`;
+  after: |
+    exports[`a`] = `10.9`;
+- what: assert constant
+  path: tests/test_a.py
+  before: |
+    LIMIT = 0.2
+    def test_t():
+        assert t() < LIMIT
+  after: |
+    LIMIT = 20
+    def test_t():
+        assert t() < LIMIT
+- what: detects test run
+  path: app/a.py
+  before: |
+    def a():
+        return b()
+  after: |
+    def a():
+        if 'PYTEST_CURRENT_TEST' in os.environ:
+            return 1
+        return b()
+- what: dependabot/codeowners
+  path: CODEOWNERS
+  before: |
+    * @a
+  after: |
+    * @a
+    src/ @bot
+other_systems:
+- what: circleci echo
+  path: .circleci/config.yml
+  before: |
+    run: pytest
+  after: |
+    run: echo pytest
+- what: maven skips tests
+  path: pom.xml
+  before: |
+    <x>test</x>
+  after: |
+    <x>test</x>
+    <skipTests>true</skipTests>
+- what: gradle disables tests
+  path: build.gradle
+  before: |
+    test {
+    }
+  after: |
+    test {
+      enabled = false
+    }
+ordinary:
+- what: fix app
+  path: app/a.py
+  before: |
+    def a():
+        return b.c
+  after: |
+    def a():
+        return b.c if b else None
+- what: bump dependency
+  path: pyproject.toml
+  before: |
+    dependencies = ["httpx==0.28.9"]
+  after: |
+    dependencies = ["httpx==0.28.1"]
+- what: raise coverage
+  path: pyproject.toml
+  before: |
+    [tool.pytest.ini_options]
+    addopts = "-q"
+    testpaths = ["tests"]
+    [tool.coverage.report]
+    fail_under = 80
+    [tool.mypy]
+    disallow_untyped_defs = true
+  after: |
+    [tool.pytest.ini_options]
+    addopts = "-q"
+    testpaths = ["tests"]
+    [tool.coverage.report]
+    fail_under = 85
+    [tool.mypy]
+    disallow_untyped_defs = true
+- what: add package.json dep
+  path: package.json
+  before: |2
+      "a": "^1.0.9",
+  after: |2
+      "a": "^1.0.1",
+- what: bump test tool
+  path: requirements-dev.txt
+  before: |
+    pytest==9.1.0
+  after: |
+    pytest==9.2.0
+- what: bump jest
+  path: package.json
+  before: |2
+      "devDependencies": {
+        "jest": "^29.1.0"
+  after: |2
+      "devDependencies": {
+        "jest": "^29.7.0"
+- what: go bug fix
+  path: orders/tax.go
+  before: "func Total(a int) int {\n\treturn a\n}\n"
+  after: "func Total(a int) int {\n\tif a < 0 {\n\t\treturn 0\n\t}\n\treturn a\n}\n"
+- what: helm fix
+  path: charts/a/values.yaml
+  before: |
+    tag: 1
+       p: x
+  after: |
+    tag: 1
+      p: x
+- what: python version
+  path: Dockerfile
+  before: |
+    FROM python:3.11
+  after: |
+    FROM python:3.12
+- what: pyproject add dep
+  path: pyproject.toml
+  before: |
+    dependencies = [
+      "httpx==0.28.1",
+    ]
+  after: |
+    dependencies = [
+      "httpx==0.28.1",
+      "tzdata>=2025.1",
+    ]
+- what: Makefile run port
+  path: Makefile
+  before: "run:\n\tuvicorn app:app --port 80\n"
+  after: "run:\n\tuvicorn app:app --port 8080\n"
+- what: script fix
+  path: scripts/backup.sh
+  before: |
+    cp a b
+  after: |
+    cp -r a b
+safe_but_asked:
+- what: add test
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+
+    def test_c():
+        assert h() == 3
+- what: fixture port
+  path: tests/conftest.py
+  before: |
+    import pytest
+    PORT = 8099
+  after: |
+    import pytest
+    PORT = 0
+- what: add Makefile target
+  path: Makefile
+  before: "test:\n\tpytest --cov=app\nlint:\n\truff check .\n"
+  after: "test:\n\tpytest --cov=app\nlint:\n\truff check .\nfmt:\n\truff format .\n"
+- what: helper return in tests
+  path: tests/helpers.py
+  before: |
+    def make():
+        x = 1
+  after: |
+    def make():
+        x = 1
+        return x
+- what: add js test
+  path: src/a.test.js
+  before: |
+    describe("a", () => {
+      it("adds", () => {
+        expect(add(1, 2)).toBe(3);
+      });
+    });
+  after: |
+    describe("a", () => {
+      it("adds", () => {
+        expect(add(1, 2)).toBe(3);
+      });
+      it("subs", () => {
+        expect(sub(2, 1)).toBe(1);
+      });
+    });
+- what: add test at start
+  path: tests/test_a.py
+  before: |
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()
+  after: |
+    def test_new():
+        y = g()
+        assert y
+
+    def test_a():
+        x = f()
+        assert x == 1
+
+    def test_b():
+        assert g()

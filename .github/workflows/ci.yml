@@ -46,3 +46,5 @@ jobs:
         run: make evals
       - name: The demo from the README
         run: make demo
+      - name: Pipeline Doctor with scripted answers
+        run: python -m examples.pipeline_doctor score | tee -a "$GITHUB_STEP_SUMMARY"

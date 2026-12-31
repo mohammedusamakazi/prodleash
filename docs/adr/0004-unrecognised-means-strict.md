@@ -14,3 +14,8 @@ fresh rounds of cases, and the first score of each round is published.
 ## Consequences
 In a second unseen round, 3 of 23 severe changes would have run with no person, and no safe change was stopped.
 People will be asked about unfamiliar but harmless changes until rules exist for them.
+
+Pull requests showed the same problem later. Patterns for known tricks missed 24 of 30 ways to weaken a check, and,
+after more patterns, 15 of 22 new ones. So a change to an existing test, or to how checks are run, is now I3 unless it
+is known to be harmless. A new test file is still allowed. Two labelled safe cases are asked about since then; their
+labels stay as they were.

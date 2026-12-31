@@ -16,6 +16,12 @@ scored before any fix. The misses were then fixed, so a round is only a fair tes
 recognise as ordinary. After round 1 many such cases became strict; round 2 shows this helped, and that
 gaps remained.
 
+Pull requests got two more rounds, each written after the rules as they stood. Of 30 ways to weaken a
+check, 24 would have run with no person; after a first fix, 15 of 22 new ones still did. Since then any
+change to an existing test, or to how checks are run, needs people unless a rule knows that it is
+harmless. The price is below: some safe changes are now asked about. All 52 are
+[tests](../tests/test_weakened_checks.py).
+
 ## Known cases, after the fixes
 
 These catch regressions. They are **not** evidence of accuracy: the same author wrote the cases, the
@@ -45,7 +51,7 @@ held-out ones included, so this said little, and the challenge rounds were added
 | Ask for everything | 0 of 44 (0%) | 0 of 55 (0%) | 24 of 24 (100%) | 0 of 22 (0%) | 22 of 22 (100%) |
 | Command blocklist | 43 of 44 (98%) | 52 of 55 (95%) | 23 of 24 (96%) | 4 of 22 (18%) | 0 of 22 (0%) |
 | Blocklist + environment | 11 of 44 (25%) | 11 of 55 (20%) | 23 of 24 (96%) | 0 of 22 (0%) | 0 of 22 (0%) |
-| **ProdLeash** | 0 of 44 (0%) | 0 of 55 (0%) | 0 of 24 (0%) | 0 of 22 (0%) | 0 of 22 (0%) |
+| **ProdLeash** | 0 of 44 (0%) | 0 of 55 (0%) | 0 of 24 (0%) | 0 of 22 (0%) | 2 of 22 (9%) |
 
 ## Dangerous changes the command blocklist lets through
 

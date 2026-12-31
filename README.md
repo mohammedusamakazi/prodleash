@@ -95,7 +95,8 @@ We tried to break it, twice, with changes it had never seen, and publish the **f
 
 Better, and not good enough to trust with production yet. After fixes it gets every known case right, which only
 guards against regressions. On the main set, a simple blocklist let 71 of 90 severe changes run with no person, and
-blocked 12 of 53 safe ones. We wrote all the cases ourselves. Full tables and caveats: [results](docs/results.md).
+blocked 12 of 53 safe ones. Pull requests that quietly weaken a test were tried later: 39 of 52 got through at first,
+and each is now a test. We wrote all the cases ourselves. Full tables and caveats: [results](docs/results.md).
 
 ## Try it
 
@@ -126,6 +127,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 | 2 minutes | [Problem and value](docs/problem-and-value.md) |
 | 10 minutes | [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md) |
 | An agent to connect | [Connect an agent](docs/connect-an-agent.md) and [approvals](docs/approvals.md) |
+| An agent to read | [Pipeline Doctor](examples/pipeline_doctor), and what happens when its model is talked round |
 | Longer | [How changes are labelled](docs/labelling.md), [results](docs/results.md), [design decisions](docs/adr/README.md), [the rules](prodleash/analyze) |
 
 ## Roadmap
@@ -136,7 +138,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 | 1 | Impact check, policy, audit log, shadow mode | Done |
 | 2 | Live facts, agent connection (MCP), approvals, executor | Done for Kubernetes |
 | 3 | [Verification and undo](docs/verify-and-undo.md), [earned autonomy](docs/earned-autonomy.md) | Done for Kubernetes, except approving in Slack |
-| 4 | Pipeline Doctor, a demo agent | Planned |
+| 4 | [Pipeline Doctor](examples/pipeline_doctor), a demo agent | Works with scripted answers, in shadow mode; no real model scored yet |
 | 5 | Packaging and demo video | Planned |
 
 Found a way past it? See [SECURITY.md](SECURITY.md).
