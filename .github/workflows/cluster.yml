@@ -57,7 +57,15 @@ jobs:
         run: |
           . .local/planner.env
           kubectl patch configmap/orders-settings -n shop-prod -p '{"data": {"LOG_LEVEL": "info"}}'
-          pytest tests/live -v
+          pytest tests/live/test_cluster.py -v
+          # One changes only production and the other only dev, so they do not disturb each other.
+          pytest tests/live/test_execution.py -v > production.log 2>&1 & production=$!
+          pytest tests/live/test_undo.py -v > dev.log 2>&1 & dev=$!
+          failed=0
+          wait $production || failed=1
+          wait $dev || failed=1
+          cat production.log dev.log
+          [ $failed = 0 ]
           python -m prodleash plan examples/live/delete-database-disk.json --targets config/targets.kind.yaml | tee /tmp/out
           grep -q "^BLOCK" /tmp/out
       - name: Diagnostics on failure
