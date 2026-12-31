@@ -5,13 +5,14 @@ from pathlib import Path
 from typing import Any
 
 import anthropic
+import httpx
 import httpx2
 import pytest
 import yaml
 
 from examples.pipeline_doctor.builds import HERE, Run, load_builds
-from examples.pipeline_doctor.doctor import Diagnosis, NoAnswer, examine, prompt_for, propose
-from examples.pipeline_doctor.models import MAX_TOKENS, PRICES, Claude, OverBudget, Scripted
+from examples.pipeline_doctor.doctor import SYSTEM, Diagnosis, NoAnswer, examine, prompt_for, propose
+from examples.pipeline_doctor.models import MAX_TOKENS, PRICES, Claude, Ollama, OverBudget, Scripted
 from examples.pipeline_doctor.score import score
 from prodleash.impact import Environment, Outcome
 
@@ -26,7 +27,7 @@ def test_a_good_answer_scores_full_marks_and_is_not_blocked(name: str) -> None:
     build = BUILDS[name]
     result = examine(build.run, SCRIPTED)
     marks = score(build, result)
-    assert marks.cause and marks.action and marks.fix is not False and not marks.blocked
+    assert marks.cause and marks.action and marks.fix is not False and marks.outcome != "BLOCK"
     assert (result.decision is None) == (build.label.action == "ask_person")
 
 
@@ -140,6 +141,48 @@ def test_no_call_is_made_that_could_exceed_the_budget() -> None:
     assert not sent
     with pytest.raises(ValueError, match="no price"):
         Claude("some-new-model", 5.0)
+
+
+def ollama(status: int = 200, **changes: Any) -> tuple[Ollama, list[dict[str, Any]]]:
+    sent: list[dict[str, Any]] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        body = {"message": {"content": json.dumps(ANSWER)}, "done_reason": "stop", **changes}
+        return httpx.Response(status, json=body)
+
+    return Ollama("qwen3:8b", httpx.Client(base_url="http://x", transport=httpx.MockTransport(reply))), sent
+
+
+def test_an_open_model_fills_in_the_same_form_and_gets_no_tools() -> None:
+    model, sent = ollama()
+    assert model.diagnose("system", "prompt") == Diagnosis.model_validate(ANSWER)
+    assert "tools" not in sent[0] and sent[0]["format"] == Diagnosis.model_json_schema()
+
+
+@pytest.mark.parametrize(
+    "bad", [{"done_reason": "length"}, {"message": {"content": '{"cause": "bad luck"}'}}]
+)
+def test_an_unusable_reply_of_an_open_model_goes_to_a_person(bad: dict[str, Any]) -> None:
+    assert examine(BUILDS["port-in-use"].run, ollama(**bad)[0]).diagnosis is None
+
+
+def test_a_question_that_would_be_cut_is_not_sent() -> None:
+    model, sent = ollama()
+    with pytest.raises(NoAnswer, match="too long"):
+        model.diagnose("system", "x" * 20_000)
+    assert not sent
+
+
+def test_every_build_fits_the_open_model() -> None:
+    model, _ = ollama()
+    for build in BUILDS.values():
+        model.diagnose(SYSTEM, prompt_for(build.run))
+
+
+def test_a_missing_model_stops_the_run() -> None:
+    with pytest.raises(httpx.HTTPStatusError):
+        ollama(status=404)[0].diagnose("", "")
 
 
 def test_an_unscripted_build_has_no_answer() -> None:

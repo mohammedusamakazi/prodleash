@@ -37,8 +37,18 @@ By default the answers come from a script, also written by hand. **They test the
 about how good any model is.** No real model has been scored yet.
 
 ## With a real model
-Needs an Anthropic API key in `ANTHROPIC_API_KEY`, and costs money. The run stops before a call that could go over the
-budget. The log and the files shown are sent to Anthropic.
+**An open model** needs [Ollama](https://ollama.com). There is no key and no cost per call, and nothing leaves the machine
+that runs it.
+
+```bash
+ollama pull qwen3:8b
+python -m examples.pipeline_doctor score --model qwen3:8b
+```
+
+The [`doctor-models`](../../.github/workflows/doctor-models.yml) workflow does the same on GitHub's machines.
+
+**Claude** needs a key in `ANTHROPIC_API_KEY` and costs money. The run stops before a call that could go over the budget.
+The log and the files shown are sent to Anthropic.
 
 ```bash
 python -m examples.pipeline_doctor score --model claude-opus-5-6 --budget 2

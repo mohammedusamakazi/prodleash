@@ -1,0 +1,50 @@
+# Scores Pipeline Doctor with open models, on GitHub's machine. Reports; never a gate on quality.
+# Started by hand for every model. A pull request that changes the doctor runs the small one.
+name: doctor-models
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "examples/pipeline_doctor/*.py"
+      - "examples/pipeline_doctor/builds.yaml"
+      - ".github/workflows/doctor-models.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: doctor-models-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  score:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(github.event_name == 'pull_request' && '["qwen3:1.7b"]' || '["qwen3:1.7b", "qwen3:8b"]') }}
+    env:
+      MODEL: ${{ matrix.model }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: make install
+      - name: Start Ollama and fetch the model
+        run: |
+          . ./versions.env
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 "$OLLAMA_IMAGE"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/ > /dev/null && break; sleep 1; done
+          docker exec ollama ollama pull "$MODEL" 2>&1 | tail -1
+          docker exec ollama ollama list
+      - name: Score
+        shell: bash  # with pipefail, so that tee cannot hide a failure
+        run: |
+          python -m examples.pipeline_doctor score --model "$MODEL" | tee result.txt
+          sed -n '/^Answers from/,$p' result.txt >> "$GITHUB_STEP_SUMMARY"
