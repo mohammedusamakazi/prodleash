@@ -16,3 +16,7 @@ evals/out/
 data/
 .local/
 config/access.yaml
+recorded/
+demo/voice/
+demo/out/
+node_modules/

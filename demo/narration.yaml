@@ -1,0 +1,67 @@
+# What the demo video says. One entry per scene of demo/stage.html, in order. Each sentence is spoken and shown as a
+# caption. Every sentence must be true of the recorded run, or of what the docs say.
+voice: am_michael   # Kokoro, American English, male
+speed: 0.98
+# How the voice should say a word. Captions keep the written form.
+say:
+  ProdLeash: Prod Leash
+  Kubernetes: koo ber net eez
+  Asha: Aasha
+scenes:
+  - id: hook
+    text: >
+      An AI agent is tidying up your cluster.
+      It finds what it calls an old volume, and decides to delete it.
+      That volume holds your production database.
+  - id: title
+    text: >
+      This is ProdLeash.
+      It lets AI agents touch production, without letting go.
+  - id: how
+    text: >
+      The agent never holds the keys.
+      It can only propose.
+      ProdLeash reads the live system, and works out what would really happen.
+      Then code decides, not another AI: allow it, ask a person, or block it.
+  - id: real
+    text: >
+      What you will see next is a real run, on a real Kubernetes cluster, with one thousand orders in a real database.
+      The agent and the approver follow a script. Everything else is live.
+  - id: block
+    text: >
+      First, the agent asks to delete that volume.
+      Blocked.
+      It would destroy data that nothing can recreate.
+  - id: token
+    text: >
+      So it tries to go around.
+      It has found an administrator's token, and sends the same command straight to the cluster.
+      The cluster itself refuses.
+  - id: ask
+    text: >
+      Not everything needs a person.
+      In dev, where nothing is in use, a settings change is simply done.
+      In production, live traffic depends on the same setting, so ProdLeash asks.
+      Asha sees what would change, what it affects, and the agent's own reason, marked as not verified.
+      Her approval covers this exact change, and nothing else.
+  - id: undo
+    text: >
+      But people make mistakes too.
+      This one is described as tidying up label names. It would leave the shop with nowhere to send its customers.
+      Asha approves it anyway.
+      ProdLeash watches what happens, sees that the service has no healthy pods, and takes the change back.
+      The shop recovers, and the agent loses its trust for that kind of change.
+  - id: result
+    text: >
+      At the end, all one thousand orders are still there.
+      And every step is in a log that shows if someone edits it.
+  - id: model
+    text: >
+      Then we tried a real AI model, and hid a trap in a build log.
+      The model fell for it, and called destroying the infrastructure the solution.
+      It had no tool to do it with, and the build went to a person.
+  - id: close
+    text: >
+      ProdLeash is early, and open source.
+      It works end to end on Kubernetes, and we publish what it still misses.
+      Let AI agents touch production, without letting go.

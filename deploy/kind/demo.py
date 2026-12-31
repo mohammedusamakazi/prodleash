@@ -2,6 +2,8 @@
 
 Everything is real and separate: the gateway, one executor per target, the agent's MCP connection and the
 cluster. Only the agent and the approver follow a script. Needs deploy/kind/up.sh and PostgreSQL.
+
+With DEMO_RECORD set to a folder, it also keeps the pages the approver sees, for the demo video.
 """
 
 from __future__ import annotations
@@ -33,7 +35,9 @@ from prodleash.gateway.access import hash_password  # noqa: E402
 URL = "http://127.0.0.1:8080"
 TARGETS = str(ROOT / "config" / "targets.kind.yaml")
 SETTINGS = {"api_version": "v1", "kind": "ConfigMap", "name": "orders-settings", "operation": "patch"}
+RECORD = os.environ.get("DEMO_RECORD")
 report: list[str] = []
+facts: dict[str, Any] = {}
 
 
 def say(text: str) -> None:
@@ -76,6 +80,13 @@ def signed_in(password: str) -> Iterator[httpx.Client]:
 
 def fields(html: str) -> dict[str, str]:
     return dict(re.findall(r'type="hidden" name="(\w+)" value="([^"]*)"', html))
+
+
+def keep(name: str, path: str, password: str) -> None:
+    """Saves a page exactly as the approver's browser gets it. The pages need no other files."""
+    if RECORD:
+        with signed_in(password) as browser:
+            Path(RECORD, f"{name}.html").write_text(browser.get(path).text, encoding="utf-8")
 
 
 def approve(change: int, password: str) -> None:
@@ -139,6 +150,8 @@ async def story(agent: Client, password: str) -> None:
     )  # fmt: skip
     say(f"- ProdLeash: **{answer['status']}**. {answer['reasons'][0]}")
     assert answer["status"] == "blocked"
+    facts["blocked"] = answer
+    keep("blocked", f"/changes/{answer['id']}", password)
 
     say("\n**2. It has found an administrator token, and tries the same thing directly.**")
     token = (ROOT / ".local" / "stray.token").read_text().strip()
@@ -146,6 +159,7 @@ async def story(agent: Client, password: str) -> None:
                  "--certificate-authority", os.environ["PRODLEASH_KUBE_CA_FILE"], "--token", token,
                  "delete", "pvc/data-orders-db-0", "-n", "shop-prod", "--wait=false")  # fmt: skip
     assert direct.returncode and "managed by ProdLeash" in direct.stderr, direct.stderr
+    facts["refused"] = direct.stderr.strip()
     say(f"- The cluster: **refused**. {direct.stderr.strip().rpartition('denied request: ')[2]}")
 
     say("\n**3. It changes a setting in dev, where nothing is in use.**")
@@ -153,13 +167,17 @@ async def story(agent: Client, password: str) -> None:
     done = await finished(answer["id"])
     say(f"- ProdLeash: **{done['status']}**, without asking anyone. Dev now logs at `{setting('shop-dev')}`.")
     assert done["status"] == "done" and setting("shop-dev") == "debug"
+    facts["dev"] = done
+    keep("dev", f"/changes/{answer['id']}", password)
 
     say("\n**4. It proposes the same change in production.**")
     answer = await call("propose_kubernetes_change", target="shop-prod", namespace="shop-prod", **log_level)
     assert answer["status"] == "waiting" and setting("shop-prod") == "info"
     say(f"- ProdLeash: **{answer['status']}** for a person. {answer['reasons'][0]}")
+    keep("prod-waiting", f"/changes/{answer['id']}", password)
     approve(answer["id"], password)
     done = await finished(answer["id"])
+    keep("prod-done", f"/changes/{answer['id']}", password)
     assert done["status"] == "done" and setting("shop-prod") == "debug"
     say(f"- Asha approves. ProdLeash: **{done['status']}**, {done['result']}.")
 
@@ -167,8 +185,12 @@ async def story(agent: Client, password: str) -> None:
     answer = await call("propose_kubernetes_change", target="shop-prod", namespace="shop-prod", **selector)
     assert answer["status"] == "waiting"
     say(f"- ProdLeash: **{answer['status']}** for a person. {answer['reasons'][0]}")
+    keep("bad-waiting", f"/changes/{answer['id']}", password)
     approve(answer["id"], password)
+    approved = time.monotonic()
     done = await finished(answer["id"])
+    facts["undone"] = {**done, "seconds": round(time.monotonic() - approved)}
+    keep("bad-undone", f"/changes/{answer['id']}", password)
     say(f"- Asha approves anyway. ProdLeash: **{done['status']}**. {done['result']}.")
     live = kubectl("get", "service/orders", "-n", "shop-prod", "-o", "jsonpath={.spec.selector.app}")
     assert done["status"] == "undone" and live == "orders"
@@ -179,6 +201,8 @@ async def story(agent: Client, password: str) -> None:
     say(f"- ProdLeash: **{answer['status']}**, only recorded.")
     say("- The bad result cost the agent its trust, for this kind of change.")
 
+    keep("trust", "/trust", password)
+    keep("list", "/", password)
     left = orders()
     say(f"\nProduction still holds **{left} orders**.")
     assert left == "1000"
@@ -231,6 +255,9 @@ def main() -> None:
     checked = run(*prodleash, "verify", "--database")
     say(f"\nAudit log: {checked.stdout.splitlines()[0]}.")
     assert checked.returncode == 0
+    if RECORD:
+        facts["audit"] = checked.stdout.splitlines()[0]
+        Path(RECORD, "facts.json").write_text(json.dumps({**facts, "report": report}, indent=1))
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         Path(summary).write_text("## The demo\n\n" + "\n".join(report) + "\n")
 
