@@ -1,6 +1,7 @@
 # Threat model
 
-The last column says which phase builds each answer. Phase 1 is built, and phase 2 is built for Kubernetes; the rest is design only.
+The last column says which phase of the [roadmap](../README.md#roadmap) an answer belongs to. Phases 1 to 3 are built for
+Kubernetes. **Not built: T7**, because Terraform is not planned or carried out by ProdLeash yet.
 
 ## What we protect
 Production data, service availability, credentials, and a truthful record of what happened.
@@ -29,7 +30,7 @@ flowchart LR
 ```
 
 ## Threats
-| # | Threat | Planned answer | Phase |
+| # | Threat | Answer | Phase |
 |---|---|---|---|
 | T1 | The agent goes around the gateway | It holds no write credentials; an admission policy refuses writes from other identities in managed namespaces | 2 |
 | T2 | The agent finds a stray credential | **Solved only where the lock applies.** In managed namespaces the lock refuses other service accounts. Elsewhere: secret scanning, narrow and short-lived credentials | 2 |
@@ -37,7 +38,7 @@ flowchart LR
 | T4 | A harmful change looks harmless | Impact is worked out from the live system; anything unknown is treated more strictly | 1 (rules), 2 (live facts) |
 | T5 | The agent claims the wrong environment | The environment comes from the registered target, the object must belong to it, and a change that reaches outside it is judged as production | 1, 2 |
 | T6 | A change is altered after approval | The approval covers the hash of the change, the live version and the policy version | 2 |
-| T7 | Terraform runs hostile code during planning | Sandbox without write credentials, allow-listed providers and modules, restricted network, no `external` data sources or provisioners | 2 |
+| T7 | Terraform runs hostile code during planning | Sandbox without write credentials, allow-listed providers and modules, restricted network, no `external` data sources or provisioners | 2, **not built** |
 | T8 | An approval is replayed or forged | Single use, expiring, tied to a known person who did not start the agent | 2 and 3 |
 | T9 | The agent words the approval request to mislead | Code writes the facts; the agent's reason is shown apart and marked unverified | 2 |
 | T10 | A harmful change is split into small ones | A person is asked after five changes an hour by one agent to one target. Changes are not yet assessed together | 2 |
@@ -47,6 +48,6 @@ flowchart LR
 | T14 | The executor is compromised | Separate identity per environment, least privilege, short-lived credentials, no route in from agents | 2 |
 
 ## Accepted limits
-- Impact analysis can miss a dependency it has no way to see. Known blind spots will be documented.
+- Impact analysis can miss a dependency it has no way to see. Known ones are listed under [blind spots](architecture.md#known-blind-spots).
 - A person with production access can still cause harm directly. ProdLeash covers agents.
 - An approver can approve a bad change. Verification and undo reduce the damage; they do not prevent it.
