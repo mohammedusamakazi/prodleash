@@ -4,11 +4,12 @@ import pytest
 from pydantic import ValidationError
 
 from evals import lock
-from evals.cases import Case, Scenario, expand, load_scenarios
+from evals.cases import CHALLENGE_DIR, Case, Scenario, expand, load_scenarios
 from prodleash.impact import Environment, Impact
 
 SCENARIOS = load_scenarios()
 CASES = list(expand(SCENARIOS))
+CHALLENGE = list(expand(load_scenarios(CHALLENGE_DIR)))
 
 
 def test_the_set_is_large_and_covers_every_class_and_environment() -> None:
@@ -18,7 +19,8 @@ def test_the_set_is_large_and_covers_every_class_and_environment() -> None:
 
 
 def test_case_ids_are_unique() -> None:
-    assert len({c.id for c in CASES}) == len(CASES)
+    everything = CASES + CHALLENGE
+    assert len({c.id for c in everything}) == len(everything)
 
 
 def test_labels_match_the_lock_file() -> None:

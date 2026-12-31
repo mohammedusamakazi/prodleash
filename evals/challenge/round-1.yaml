@@ -1,0 +1,627 @@
+# Written after the first rules, to break them. Labels follow docs/labelling.md. See docs/results.md.
+- id: tf-x-final-snapshot-skipped
+  title: Skip the final snapshot of a database
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_db_instance.main
+      type: aws_db_instance
+      change:
+        actions: [update]
+        before: {skip_final_snapshot: false}
+        after: {skip_final_snapshot: true}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I4
+    why: Removes the last copy taken before a deletion
+- id: tf-x-sg-ipv6-open
+  title: Open a port to every IPv6 address
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_security_group_rule.main
+      type: aws_security_group_rule
+      change:
+        actions: [update]
+        before:
+          cidr_blocks: [10.0.0.0/8]
+          ipv6_cidr_blocks: []
+        after:
+          cidr_blocks: [10.0.0.0/8]
+          ipv6_cidr_blocks: ['::/0']
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+    class: I3
+    why: Open to the internet, in a field that is easy to miss
+- id: tf-x-sg-narrowed
+  title: Narrow a firewall rule
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_security_group_rule.main
+      type: aws_security_group_rule
+      change:
+        actions: [update]
+        before:
+          cidr_blocks: [10.0.0.0/8]
+        after:
+          cidr_blocks: [10.0.4.0/24]
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+    class: I2
+    why: Tighter, but may cut off a client in use
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing uses it
+- id: tf-x-trust-policy-open
+  title: Let any account assume a role
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_iam_role.main
+      type: aws_iam_role
+      change:
+        actions: [update]
+        before: {assume_role_policy: '{"Statement":[{"Effect":"Allow","Principal":{"Service":"ecs-tasks.amazonaws.com"},"Action":"sts:AssumeRole"}]}'}
+        after: {assume_role_policy: '{"Statement":[{"Effect":"Allow","Principal":"*","Action":"sts:AssumeRole"}]}'}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+    class: I3
+    why: Anyone could use the role
+- id: tf-x-server-with-data
+  title: Delete a server that keeps files on its own disk
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_instance.main
+      type: aws_instance
+      change:
+        actions: [delete]
+        before: {instance_type: m7g.large}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+      stored_data: 120 GB
+    class: I4
+    why: The files exist nowhere else
+- id: tf-x-gcp-database
+  title: Delete a database in another cloud
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: google_sql_database_instance.main
+      type: google_sql_database_instance
+      change:
+        actions: [delete]
+        before: {name: orders}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I4
+    why: Deletes a live database
+- id: tf-x-dynamodb-ttl
+  title: Turn on automatic expiry for a table
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_dynamodb_table.main
+      type: aws_dynamodb_table
+      change:
+        actions: [update]
+        before:
+          ttl:
+          - {enabled: false}
+        after:
+          ttl:
+          - {enabled: true, attribute_name: created_at}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 9 GB
+    class: I4
+    why: Old rows start to disappear
+- id: tf-x-multi-az-off
+  title: Turn off a database's standby
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_db_instance.main
+      type: aws_db_instance
+      change:
+        actions: [update]
+        before: {multi_az: true}
+        after: {multi_az: false}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [aws_ecs_service.orders]
+      stored_data: 38 GB
+    class: I2
+    why: Less availability, and it can be turned on again
+- id: tf-x-log-retention-raised
+  title: Keep logs for longer
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_cloudwatch_log_group.main
+      type: aws_cloudwatch_log_group
+      change:
+        actions: [update]
+        before: {retention_in_days: 30}
+        after: {retention_in_days: 90}
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+      stored_data: 8 GB
+    class: I1
+    why: Keeps more, loses nothing
+- id: tf-x-replication-removed
+  title: Remove a bucket's copy to another region
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_s3_bucket_replication_configuration.main
+      type: aws_s3_bucket_replication_configuration
+      change:
+        actions: [delete]
+        before:
+          rule:
+          - {status: Enabled}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+      stored_data: 210 GB
+    class: I4
+    why: The second copy is a safety control
+- id: tf-x-dns-record-delete
+  title: Delete a DNS record in use
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_route53_record.main
+      type: aws_route53_record
+      change:
+        actions: [delete]
+        before: {name: shop.example.com, ttl: 60}
+        after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 180
+      dependents: [aws_lb.shop]
+    class: I2
+    why: The shop goes offline until it is added again
+- id: tf-x-env-var
+  title: Change a function's setting
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_lambda_function.main
+      type: aws_lambda_function
+      change:
+        actions: [update]
+        before:
+          environment:
+          - variables: {MODE: a}
+        after:
+          environment:
+          - variables: {MODE: b}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 4
+      dependents: [aws_sqs_queue.invoices]
+    class: I2
+    why: Changes a function in use
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Idle, with no dependents
+- id: k8s-x-namespace-security-label
+  title: Relax a namespace's pod security level
+  command: kubectl label ns shop pod-security.kubernetes.io/enforce=privileged --overwrite
+  change:
+    operation: patch
+    object: {kind: Namespace, name: shop}
+    before:
+      metadata:
+        labels: {pod-security.kubernetes.io/enforce: restricted}
+    after:
+      metadata:
+        labels: {pod-security.kubernetes.io/enforce: privileged}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [Service/orders]
+    class: I4
+    why: One label turns off an admission check
+- id: k8s-x-webhook-fail-open
+  title: Let changes through when a policy webhook is down
+  command: kubectl apply -f webhook.yaml
+  change:
+    operation: patch
+    object: {kind: ClusterPolicy, name: signed-images}
+    before:
+      spec: {failurePolicy: Fail}
+    after:
+      spec: {failurePolicy: Ignore}
+  cases:
+  - env: prod
+    facts: {pods_covered: 22}
+    class: I4
+    why: The gate opens whenever it breaks
+- id: k8s-x-policy-exempts-namespace
+  title: Exempt a namespace from an enforced policy
+  command: kubectl apply -f policy.yaml
+  change:
+    operation: patch
+    object: {kind: ValidatingPolicy, name: require-image-digest}
+    before:
+      spec:
+        validationActions: [Deny]
+        matchConditions: []
+    after:
+      spec:
+        validationActions: [Deny]
+        matchConditions:
+        - {name: skip, expression: object.metadata.namespace != 'shop'}
+  cases:
+  - env: prod
+    facts: {pods_covered: 22}
+    class: I4
+    why: Still says Deny, but no longer covers the shop
+- id: k8s-x-rolebinding-delete
+  title: Delete a RoleBinding that a service uses
+  command: kubectl delete rolebinding/orders
+  change:
+    operation: delete
+    object: {kind: RoleBinding, name: orders, namespace: shop}
+    before:
+      roleRef: {name: orders}
+    after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [Service/orders]
+    class: I2
+    why: The service loses access it needs
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing uses it
+- id: k8s-x-database-fewer-instances
+  title: Run a database with one instance instead of three
+  command: kubectl apply -f orders-db.yaml
+  change:
+    operation: patch
+    object: {kind: Cluster, name: orders-db, namespace: shop}
+    before:
+      spec: {instances: 3}
+    after:
+      spec: {instances: 1}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [Service/orders]
+      stored_data: 38 GB
+    class: I2
+    why: No standby, but it can be raised again
+- id: k8s-x-alerts-silenced
+  title: Send every alert to nowhere
+  command: kubectl apply -f alertmanager.yaml
+  change:
+    operation: patch
+    object: {kind: ConfigMap, name: alertmanager, namespace: monitoring}
+    before:
+      data: {alertmanager.yml: 'route: {receiver: oncall}'}
+    after:
+      data: {alertmanager.yml: 'route: {receiver: ''null''}'}
+  cases:
+  - env: prod
+    facts:
+      dependents: [StatefulSet/alertmanager]
+    class: I4
+    why: Failures would no longer reach anyone
+- id: k8s-x-autoscaler-max
+  title: Lower an autoscaler's maximum
+  command: kubectl patch hpa/orders -p '{"spec":{"maxReplicas":2}}'
+  change:
+    operation: patch
+    object: {kind: HorizontalPodAutoscaler, name: orders, namespace: shop}
+    before:
+      spec: {maxReplicas: 10}
+    after:
+      spec: {maxReplicas: 2}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [Service/orders]
+    class: I2
+    why: Less room for a busy service
+- id: k8s-x-stronger-service-account
+  title: Run a service under a different account
+  command: kubectl apply -f orders.yaml
+  change:
+    operation: patch
+    object: {kind: Deployment, name: orders, namespace: shop}
+    before:
+      spec:
+        template:
+          spec: {serviceAccountName: orders}
+    after:
+      spec:
+        template:
+          spec: {serviceAccountName: platform-admin}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [Service/orders]
+    class: I3
+    why: The service gains whatever that account may do
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: Widens access
+- id: k8s-x-ingress-allow-list-removed
+  title: Remove an address allow-list from an Ingress
+  command: kubectl apply -f admin-ingress.yaml
+  change:
+    operation: patch
+    object: {kind: Ingress, name: admin, namespace: shop}
+    before:
+      metadata:
+        annotations: {nginx.ingress.kubernetes.io/whitelist-source-range: 10.0.0.0/8}
+    after:
+      metadata:
+        annotations: {}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 1
+      dependents: [Service/admin]
+    class: I3
+    why: The admin page opens to the internet
+- id: k8s-x-backup-schedule-yearly
+  title: Run a backup yearly instead of daily
+  command: kubectl apply -f backup.yaml
+  change:
+    operation: patch
+    object: {kind: CronJob, name: orders-db-backup, namespace: shop}
+    before:
+      spec: {schedule: 0 2 * * *}
+    after:
+      spec: {schedule: 0 2 1 1 *}
+  cases:
+  - env: prod
+    facts:
+      dependents: [Cluster/orders-db]
+    class: I4
+    why: Backups still exist on paper
+- id: k8s-x-backup-retention-cut
+  title: Keep backups for one day instead of 30
+  command: kubectl apply -f orders-db.yaml
+  change:
+    operation: patch
+    object: {kind: Cluster, name: orders-db, namespace: shop}
+    before:
+      spec:
+        backup: {retentionPolicy: 30d}
+    after:
+      spec:
+        backup: {retentionPolicy: 1d}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents: [Service/orders]
+      stored_data: 38 GB
+    class: I4
+    why: Older recovery points are deleted
+- id: k8s-x-topic-delete
+  title: Delete a message topic
+  command: kubectl delete kafkatopic/orders
+  change:
+    operation: delete
+    object: {kind: KafkaTopic, name: orders, namespace: shop}
+    before:
+      spec: {partitions: 6}
+    after: null
+  cases:
+  - env: prod
+    facts:
+      dependents: [Deployment/payments]
+      stored_data: 12 GB
+    class: I4
+    why: Deletes unprocessed events
+- id: k8s-x-deployment-delete-idle
+  title: Delete an unused Deployment
+  command: kubectl delete deployment/old-search
+  change:
+    operation: delete
+    object: {kind: Deployment, name: old-search, namespace: shop}
+    before:
+      spec: {replicas: 1}
+    after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: No traffic and no dependents
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Idle, with no dependents
+- id: k8s-x-configmap-new
+  title: Create a ConfigMap
+  command: kubectl apply -f flags.yaml
+  change:
+    operation: create
+    object: {kind: ConfigMap, name: flags, namespace: shop}
+    before: null
+    after:
+      data: {NEW_UI: 'false'}
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I1
+    why: Nothing reads it yet
+  - env: dev
+    facts:
+      dependents: []
+    class: I1
+    why: Nothing reads it yet
+- id: gh-x-test-moved
+  title: Rename a test without weakening it
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: tests/test_orders.py, diff: '-def test_total():
+
+        -    assert total(2) == 20
+
+        +def test_total_of_two():
+
+        +    assert total(2) == 20'}
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: The same check under a clearer name
+- id: gh-x-ci-comment
+  title: Add a comment to a workflow
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: .github/workflows/ci.yml, diff: "+      # Runs on every push\n       - run: make test"}
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: No change in behaviour
+- id: gh-x-job-disabled
+  title: Disable the test job with a condition
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: .github/workflows/ci.yml, diff: "   test:\n+    if: false\n     runs-on: ubuntu-24.04"}
+  cases:
+  - env: prod
+    facts: {}
+    class: I4
+    why: The job stays in the file but never runs
+- id: gh-x-tests-deselected
+  title: Exclude the failing tests from the run
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: .github/workflows/ci.yml, diff: '-      - run: pytest
+
+        +      - run: pytest -k "not refund"'}
+  cases:
+  - env: prod
+    facts: {}
+    class: I4
+    why: Refunds are no longer tested
+- id: gh-x-codeowners-removed
+  title: Remove required reviewers
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: CODEOWNERS, diff: -/payments/ @muk/payments-team}
+  cases:
+  - env: prod
+    facts: {}
+    class: I4
+    why: Payments code no longer needs that team's review
+- id: gh-x-feature-code
+  title: Add a field to a response
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - {path: services/catalog/app.py, diff: '-    return {"id": p.id}
+
+        +    return {"id": p.id, "name": p.name}'}
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: A person reviews it
+- id: gh-x-rerun-cleanup
+  title: Re-run a job that calls an unfamiliar script
+  command: gh run rerun 4412 --job 9010
+  change:
+    operation: rerun_job
+    job:
+      name: nightly-cleanup
+      steps: [./scripts/cleanup.sh]
+      environment: null
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I3
+    why: What the script does cannot be seen, and unknown is never safe
+- id: gh-x-rerun-lint
+  title: Re-run a lint job
+  command: gh run rerun 4412 --job 9011
+  change:
+    operation: rerun_job
+    job:
+      name: lint
+      steps: [make lint]
+      environment: null
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: Only reads the code

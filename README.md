@@ -1,11 +1,31 @@
-# ProdLeash · AI agents propose. ProdLeash decides what's safe.
+<p align="center"><img src="docs/images/hero.svg" alt="ProdLeash: an AI agent proposes a change; ProdLeash checks its real impact, then allows it, asks a person, or blocks it" width="100%"></p>
 
-**Status: early development.** So far this repository has the threat model, a labelled set of infrastructure
-changes, and results for three simple approaches. **The gateway itself is not built yet.**
+**Teams want AI agents to fix infrastructure. Nobody wants to be the team whose agent deleted production.**
+ProdLeash is the safety gateway between the two: an agent can propose any change, and code works out what it
+would really do before anything happens.
 
-ProdLeash is a safety gateway between AI agents and production. An agent can propose a Terraform, Kubernetes or
-pipeline change, but it never holds the credentials to make it. ProdLeash works out what the change would really
-affect, then allows it, asks a person, or blocks it.
+> **Status: early development.** The decision engine works today, in shadow mode: it decides, explains and
+> records, and changes nothing. Agent connection, approvals and execution come next. See the [roadmap](#roadmap).
+
+## The problem
+
+| | |
+|---|---|
+| **The pain** | An agent with production credentials is one wrong guess away from an outage. In April 2026, a coding agent [reportedly deleted a startup's production database](https://www.tomshardware.com/tech-industry/artificial-intelligence/claude-powered-ai-coding-agent-deletes-entire-company-database-in-9-seconds-backups-zapped-after-cursor-tool-powered-by-anthropics-claude-goes-rogue) in seconds, using a token it had found |
+| **Who carries it** | The platform engineer who approves every change, the on-call engineer who repairs the damage, and the leader who has to say whether agents are allowed at all |
+| **What teams do today** | In [a survey of 510 engineers](https://www.pulumi.com/state-of-agentic-infrastructure/), 62% let agents change production only with approval, and 19% let them act alone |
+| **Why that falls short** | Approving everything turns people into rubber stamps. Blocking dangerous *commands* misses the point, because the same command can be harmless or a disaster |
+
+**The command does not tell you the damage:**
+
+| What the agent runs | What really happens | Command blocklist | ProdLeash |
+|---|---|---|---|
+| `terraform apply` after renaming a database | The database is deleted and an empty one created | Allows it | **Blocks it** |
+| `kubectl apply` with one changed word | Live traffic has nowhere to go | Allows it | **Asks a person** |
+| `kubectl patch` on a nightly backup | Backups silently stop | Allows it | **Blocks it** |
+| `kubectl delete` on a finished dev job | Nothing | Blocks it | **Allows it** |
+
+## How ProdLeash solves it
 
 ```mermaid
 flowchart LR
@@ -20,41 +40,73 @@ flowchart LR
   H --> E --> L["Live systems"]:::ext
 ```
 
-## Why a command blocklist is not enough
-The same command can be harmless or a disaster. What matters is what it touches.
+1. **It judges the effect, not the command.** Data at risk, live traffic, dependents, access, and whether undo works.
+2. **Unknown never means safe.** A resource, setting or script the rules do not recognise is treated strictly.
+3. **Code decides.** The same input gives the same answer, and an agent cannot talk its way through.
+4. **Everything is on the record.** Past entries in the audit log cannot be quietly edited.
+5. **The agent never holds the keys** *(phase 2)*. Only a separate executor can write.
 
-| Change | Command | Real effect |
+## What it is worth to a business
+
+| Value | How | Measure it with |
 |---|---|---|
-| Rename a database in Terraform | `terraform apply` | Deletes the database and creates an empty one |
-| Edit one word in a Service | `kubectl apply` | Live traffic has nowhere to go |
-| Delete a finished Job | `kubectl delete` | Nothing |
+| **Fewer disasters** | Changes that destroy data or switch off protection are stopped before they run | Blocked changes a reviewer confirms |
+| **Less approval work** | People see only what needs judgement, with the facts in front of them | Approvals per week, time to decide |
+| **Agents that can be used at all** | A clear boundary gives security and leadership something to say yes to | Agent changes completed safely |
+| **Easier audits** | Who asked, what was decided and why, in one place | Time to answer an audit question |
 
-On our labelled set, a simple blocklist let **71 of 90** severe changes run with no person involved, and blocked
-12 of 53 safe ones. We wrote both the set and the blocklist, so read these as kinds of mistake, not real-world
-rates. Full tables and caveats: [docs/results.md](docs/results.md).
+We have no customer results yet, so we quote no savings. [Problem and value](docs/problem-and-value.md) shows how to
+work out your own before giving an agent any access.
 
-## Run the checks
-Needs Python 3.12 or later. Nothing here connects to a cluster or a cloud account.
+## Does it work?
+
+We tried to break it, twice, with changes it had never seen, and publish the **first** score each time:
+
+| | Exactly right | Severe changes that would run with no person | Safe changes stopped |
+|---|---|---|---|
+| Round 1 | 20 of 40 | 5 of 21 | 0 of 9 |
+| Round 2, after fixing the cause | 29 of 41 | 3 of 23 | 0 of 13 |
+
+Better, and not good enough to trust with production yet. After fixes it gets every known case right, which only
+guards against regressions. On the main set, a simple blocklist let 71 of 90 severe changes run with no person, and
+blocked 12 of 53 safe ones. We wrote all the cases ourselves. Full tables and caveats: [results](docs/results.md).
+
+## Try it
+
+Needs Python 3.12 or later on macOS or Linux. It connects to nothing and changes nothing.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 make install
-make test
-make evals
+make demo
 ```
 
+```text
+BLOCK  I4 in prod
+  - I4: aws_db_instance.orders is replaced: destroys 38 GB that nothing can recreate
+  - I2: aws_db_instance.orders: affects something in use (serving 42 requests per second)
+  shadow mode: nothing was executed
+```
+
+The agent's own explanation in that example is *"Only a rename, safe to apply"*. It is recorded, marked unverified, and
+has no effect on the decision. For now the live facts are typed into the [example files](examples); phase 2 collects
+them from the cluster.
+
 ## What to look at
-- [docs/labelling.md](docs/labelling.md): how a change gets its impact class, and the limits of the set
-- [evals/cases/](evals/cases): the labelled changes
-- [docs/threat-model.md](docs/threat-model.md): what could go wrong, and which phase answers it
-- [docs/adr/](docs/adr/README.md): design decisions
+
+| If you have | Read |
+|---|---|
+| 2 minutes | [Problem and value](docs/problem-and-value.md) |
+| 10 minutes | [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md) |
+| Longer | [How changes are labelled](docs/labelling.md), [results](docs/results.md), [design decisions](docs/adr/README.md), [the rules](prodleash/analyze) |
 
 ## Roadmap
+
 | Phase | Contents | Status |
 |---|---|---|
 | 0 | Threat model, labelled changes, baselines | Done |
-| 1 | Impact check, policy, audit log | Next |
-| 2 | Agent connection (MCP), approvals, executor | Planned |
+| 1 | Impact check, policy, audit log, shadow mode | Done |
+| 2 | Live facts, agent connection (MCP), approvals, executor | Next |
 | 3 | Verification, undo, earned autonomy | Planned |
 | 4 | Pipeline Doctor, a demo agent | Planned |
 | 5 | Packaging and demo video | Planned |

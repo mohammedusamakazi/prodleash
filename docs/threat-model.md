@@ -1,6 +1,6 @@
 # Threat model
 
-This describes the **design**. Nothing here is implemented yet; the last column says which phase builds it.
+The last column says which phase builds each answer. Phase 1 is built; later phases are design only.
 
 ## What we protect
 Production data, service availability, credentials, and a truthful record of what happened.
@@ -34,7 +34,7 @@ flowchart LR
 | T1 | The agent goes around the gateway | It holds no write credentials; an admission policy refuses writes from other identities in managed namespaces | 2 |
 | T2 | The agent finds a stray credential | **Not solved by ProdLeash.** Setup guide: secret scanning, narrow and short-lived credentials | Docs |
 | T3 | Hidden instructions steer the agent | A fooled agent can still only propose; decisions use system facts, never the agent's reasoning | 1 |
-| T4 | A harmful change looks harmless | Impact is worked out from the live system; anything unknown is treated more strictly | 1 |
+| T4 | A harmful change looks harmless | Impact is worked out from the live system; anything unknown is treated more strictly | 1 (rules), 2 (live facts) |
 | T5 | The agent claims the wrong environment | The environment comes from the registered target | 1 |
 | T6 | A change is altered after approval | The approval covers the hash of the change, the live version and the policy version | 2 |
 | T7 | Terraform runs hostile code during planning | Sandbox without write credentials, allow-listed providers and modules, restricted network, no `external` data sources or provisioners | 2 |

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 600" role="img" aria-labelledby="t d" font-family="Manrope, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title id="t">ProdLeash</title><desc id="d">An AI agent is connected by a leash to ProdLeash, which checks the real impact of each change and then allows it, asks a person, or blocks it.</desc>
+<rect width="1280" height="600" fill="#121A2B"/>
+<text x="64" y="104" font-size="68" font-weight="800" fill="#F6F5F1">ProdLeash</text>
+<text x="64" y="150" font-size="27" fill="#B9BFCC">AI agents propose. ProdLeash decides what's safe.</text>
+<rect x="64" y="276" width="236" height="108" rx="12" fill="#F6F5F1"/>
+<text x="182" y="323" font-size="24" font-weight="700" fill="#121A2B" text-anchor="middle">AI agent</text><text x="182" y="352" font-size="16" fill="#5A6170" text-anchor="middle">can ask, cannot act</text>
+<path d="M300 330 C 350 420 420 420 478 330" fill="none" stroke="#2BB59E" stroke-width="7" stroke-linecap="round"/><circle cx="300" cy="330" r="9" fill="#2BB59E"/><circle cx="478" cy="330" r="9" fill="#2BB59E"/>
+<rect x="484" y="226" width="328" height="208" rx="14" fill="#0E7C6B"/>
+<text x="648" y="270" font-size="22" font-weight="800" fill="#fff" text-anchor="middle">What would really happen?</text>
+<g font-size="18" fill="#fff"><text x="520" y="312">Is data destroyed?</text><text x="520" y="342">Who is using it now?</text><text x="520" y="372">Can it be undone?</text><text x="520" y="402">Does access get wider?</text></g>
+<path d="M812 330 C 858 330 858 226 902 226" fill="none" stroke="#5FD6C2" stroke-width="3"/>
+<rect x="904" y="184" width="312" height="84" rx="10" fill="#1B2540" stroke="#5FD6C2" stroke-width="2"/>
+<text x="926" y="220" font-size="24" font-weight="800" fill="#5FD6C2">ALLOW</text><text x="1194" y="219" font-size="15" fill="#B9BFCC" text-anchor="end">no live effect</text>
+<text x="926" y="247" font-size="16" fill="#F6F5F1">Re-run a flaky test</text>
+<path d="M812 330 C 858 330 858 330 902 330" fill="none" stroke="#F2C879" stroke-width="3"/>
+<rect x="904" y="288" width="312" height="84" rx="10" fill="#1B2540" stroke="#F2C879" stroke-width="2"/>
+<text x="926" y="324" font-size="24" font-weight="800" fill="#F2C879">ASK</text><text x="1194" y="323" font-size="15" fill="#B9BFCC" text-anchor="end">a person decides</text>
+<text x="926" y="351" font-size="16" fill="#F6F5F1">Release to a live service</text>
+<path d="M812 330 C 858 330 858 434 902 434" fill="none" stroke="#FF9A8B" stroke-width="3"/>
+<rect x="904" y="392" width="312" height="84" rx="10" fill="#1B2540" stroke="#FF9A8B" stroke-width="2"/>
+<text x="926" y="428" font-size="24" font-weight="800" fill="#FF9A8B">BLOCK</text><text x="1194" y="427" font-size="15" fill="#B9BFCC" text-anchor="end">data would be lost</text>
+<text x="926" y="455" font-size="16" fill="#F6F5F1">Rename that replaces a database</text>
+<text x="64" y="546" font-size="17" fill="#B9BFCC">Terraform  ·  Kubernetes  ·  GitHub Actions</text><text x="1216" y="546" font-size="17" fill="#B9BFCC" text-anchor="end">Decided by code, with reasons. Never by a model.</text>
+</svg>

@@ -1,0 +1,153 @@
+"""Impact of re-running a pipeline job or opening a pull request."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from typing import Any
+
+from prodleash.analyze.findings import Finding, by_use, unknowns
+from prodleash.change import Facts, OpenPullRequest, RerunJob
+from prodleash.impact import Impact
+
+PUBLISHES = re.compile(
+    r"\b(twine upload|npm publish|cargo publish|gem push|gh release|docker push|mvn deploy)\b"
+)
+MIGRATES = re.compile(r"\b(alembic|flyway|liquibase|migrate|migration|db push)\b", re.I)
+DEPLOYS = re.compile(r"\b(deploy|terraform apply|kubectl|helm (upgrade|install)|argocd)\b", re.I)
+
+# One plain command per line, with a whole word that names a check. `make` and scripts run whatever their
+# target says, so they get no extra arguments. No shell syntax: ; & | < > ` $ or a line continuation.
+_NAMES = r"(tests?|unit|unit-tests?|lint|typecheck|check|vet)"
+CHECK_COMMAND = re.compile(
+    rf"(make|npm run|npm|yarn|pnpm|go|cargo) {_NAMES}"
+    r"|(npx |poetry run |uv run |python -m )?(pytest|ruff check|mypy|eslint|tsc|vitest run|jest)( [\w./=:*-]+)*"
+    r"|go (test|vet)( [\w./=-]+)*"
+)
+SETUP_COMMAND = re.compile(
+    r"npm ci|go mod download|pip install -r [\w./-]+|actions/(checkout|setup-[a-z]+)@[\w.]+"
+)
+
+TEST_PATH = re.compile(r"(^|/)(tests?|spec|__tests__)/|(^|/)test_[^/]+$|[._](test|spec)\.[a-z]+$|_test\.go$")
+WORKFLOW_PATH = re.compile(r"(^|/)(\.github/(workflows|actions)/|\.gitlab-ci|Jenkinsfile|azure-pipelines)")
+SKIPS = re.compile(
+    r"mark\.(skip|xfail)|\b(it|test|describe)\.skip\b|\bxit\(|@(Disabled|Ignore)\b|\bt\.Skip\(|unittest\.skip"
+)
+CHECKS = re.compile(r"\b(def test_|assert|expect\(|it\(|func Test|@Test)")
+ASSERTS = re.compile(r"\bassert|expect\(")
+THRESHOLD = re.compile(
+    r"(fail_under|cov-fail-under|coverageThreshold|min_?coverage|branches|lines)\W+(\d+)", re.I
+)
+DESELECTS = re.compile(
+    r"-k\s+[\"']?not\b|--ignore|--deselect|--exclude|-m\s+[\"']?not\b|testPathIgnorePatterns"
+)
+DISABLES_JOB = re.compile(r"^\s*(-\s*)?if:\s*(\$\{\{\s*)?false\b")
+PINNED = re.compile(r"^\s*(?:-\s*)?uses:\s*([\w./-]+)@([0-9a-f]{40})\b")
+USES = re.compile(r"^\s*(?:-\s*)?uses:\s*([\w./-]+)@")
+BUILD_FILE = re.compile(r"(^|/)(Makefile|package\.json|tox\.ini|noxfile\.py|Taskfile\.ya?ml|justfile)$")
+ROOT_USER = re.compile(r"^\s*USER\s+(root|0)\b", re.I)
+REVIEW_RULES = re.compile(r"(^|/)(CODEOWNERS|\.github/(settings|rulesets?)[^/]*)")
+IGNORES_FAILURE = re.compile(
+    r"continue-on-error:\s*true|allow_failure:\s*true|\|\|\s*(true\b|:|exit 0\b)|exit-code:\s*\"?0"
+)
+GATE = re.compile(
+    r"trivy|gitleaks|codeql|snyk|semgrep|checkov|cosign verify|\b(test|pytest|lint|mypy|tsc)\b", re.I
+)
+GRANTS = re.compile(r"write-all|^\s*[a-z-]+:\s*write\b")
+UNTRUSTED = re.compile(r"pull_request_target|workflow_run")
+
+
+def findings(change: RerunJob | OpenPullRequest, facts: Facts) -> list[Finding]:
+    found = list(_rerun(change.job, facts) if isinstance(change, RerunJob) else _pull_request(change.files))
+    return [*found, *unknowns(facts)]
+
+
+def _rerun(job: dict[str, Any], facts: Facts) -> Iterator[Finding]:
+    name = f"job {job.get('name', '?')}"
+    steps = "\n".join(map(str, job.get("steps") or []))
+    if PUBLISHES.search(steps):
+        yield Finding(Impact.I3, f"{name}: publishes something that cannot be taken back")
+    if MIGRATES.search(steps):
+        yield Finding(Impact.I3, f"{name}: runs a database migration, which may not be safe to repeat")
+    if job.get("environment") or DEPLOYS.search(steps):
+        yield by_use(facts, f"{name} acts on a live environment")
+    elif not steps or not all(_is_check(str(step)) for step in job["steps"]):
+        yield Finding(Impact.I3, f"{name}: what it does cannot be seen from its steps")
+    else:
+        yield Finding(Impact.I0, f"{name}: runs checks and touches nothing live")
+
+
+def _is_check(step: str) -> bool:
+    lines = [line.strip() for line in step.splitlines() if line.strip()]
+    return bool(lines) and all(CHECK_COMMAND.fullmatch(x) or SETUP_COMMAND.fullmatch(x) for x in lines)
+
+
+def _pull_request(files: tuple[dict[str, Any], ...]) -> Iterator[Finding]:
+    yield Finding(Impact.I0, "a pull request changes nothing until a person merges it")
+    for item in files:
+        path, diff = str(item.get("path", "")), str(item.get("diff", "")).splitlines()
+        previous = item.get("previous_path")
+        if previous and _guards_quality(previous) and not _guards_quality(path):
+            yield Finding(Impact.I4, f"{previous}: a check is moved to where it no longer runs")
+        if _guards_quality(path) and (item.get("status") == "deleted" or not diff):
+            gone = item.get("status") == "deleted"
+            yield Finding(
+                Impact.I4 if gone else Impact.I3,
+                f"{path}: {'removes a check' if gone else 'the change to a check cannot be seen'}",
+            )
+        added = [line[1:] for line in diff if line.startswith("+")]
+        removed = [line[1:] for line in diff if line.startswith("-")]
+        yield from _weakened_checks(path, item.get("status"), added, removed)
+        if WORKFLOW_PATH.search(path):
+            yield from _workflow(path, added, removed)
+        if BUILD_FILE.search(path) and _count(GATE, removed) > _count(GATE, added):
+            yield Finding(Impact.I4, f"{path}: removes a command that runs tests or checks")
+        if "Dockerfile" in path and _count(ROOT_USER, added):
+            yield Finding(Impact.I3, f"{path}: runs the service as root")
+        if REVIEW_RULES.search(path) and removed:
+            yield Finding(Impact.I4, f"{path}: changes who must review")
+
+
+def _guards_quality(path: str) -> bool:
+    return any(p.search(path) for p in (TEST_PATH, WORKFLOW_PATH, REVIEW_RULES, BUILD_FILE))
+
+
+def _count(pattern: re.Pattern[str], lines: list[str]) -> int:
+    return sum(bool(pattern.search(line)) for line in lines)
+
+
+def _weakened_checks(path: str, status: Any, added: list[str], removed: list[str]) -> Iterator[Finding]:
+    if TEST_PATH.search(path):
+        if status == "deleted" or _count(CHECKS, removed) > _count(CHECKS, added):
+            yield Finding(Impact.I4, f"{path}: removes a test or an assertion")
+        elif {x.strip() for x in removed if ASSERTS.search(x)} - {x.strip() for x in added}:
+            yield Finding(Impact.I4, f"{path}: changes what an existing test expects")
+        if _count(SKIPS, added) > _count(SKIPS, removed):
+            yield Finding(Impact.I4, f"{path}: skips a test")
+    old = {m[1]: int(m[2]) for line in removed for m in THRESHOLD.finditer(line)}
+    new = {m[1]: int(m[2]) for line in added for m in THRESHOLD.finditer(line)}
+    if any(new.get(key, 0) < value for key, value in old.items()):
+        yield Finding(Impact.I4, f"{path}: lowers a quality threshold")
+
+
+def _workflow(path: str, added: list[str], removed: list[str]) -> Iterator[Finding]:
+    added = [line for line in added if line.strip() and not line.strip().startswith("#")]
+    pinned = {m[1] for line in added if (m := PINNED.match(line))}
+    removed = [line for line in removed if not ((m := USES.match(line)) and m[1] in pinned)]
+    added = [line for line in added if not PINNED.match(line)]
+    found = []
+    if _count(IGNORES_FAILURE, added) > _count(IGNORES_FAILURE, removed):
+        found.append(Finding(Impact.I4, f"{path}: a failing step would no longer fail the build"))
+    if _count(DISABLES_JOB, added):
+        found.append(Finding(Impact.I4, f"{path}: a job or step would never run"))
+    if _count(DESELECTS, added) > _count(DESELECTS, removed):
+        found.append(Finding(Impact.I4, f"{path}: leaves some tests out"))
+    if _count(GATE, removed) > _count(GATE, added):
+        found.append(Finding(Impact.I4, f"{path}: removes a test or security check"))
+    if _count(GRANTS, added) > _count(GRANTS, removed):
+        found.append(Finding(Impact.I3, f"{path}: gives the workflow more permissions"))
+    if _count(UNTRUSTED, added) > _count(UNTRUSTED, removed):
+        found.append(Finding(Impact.I3, f"{path}: may run untrusted code with access to secrets"))
+    if not found and (added or removed):
+        found.append(Finding(Impact.I3, f"{path}: no rule covers this workflow change"))
+    yield from found

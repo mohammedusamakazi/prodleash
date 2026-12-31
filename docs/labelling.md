@@ -42,6 +42,8 @@ only. For the held-out part, reports show totals and never list individual failu
 
 ## Known limits
 - One author wrote the cases, the labels and, later, the rules. Outside review and new cases are welcome.
+- The rules' author had seen every label, held-out ones included. The challenge rounds in
+  [results.md](results.md) are the fairer test, and each is fair only once.
 - The held-out part limits accidental tuning. It is not hidden, so it is not an independent test.
 - Terraform cases are hand-written in the shape of plan output, not taken from a live account.
 - Real changes often mix several effects; most cases here have one.
