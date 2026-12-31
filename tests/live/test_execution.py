@@ -20,6 +20,7 @@ from prodleash.live.connect import connect
 from prodleash.targets import load_targets
 from tests.live.paths import TARGETS
 from tests.live.test_cluster import DELETE_DATABASE_DISK, kubectl
+from tests.test_gateway import trust_everything
 
 LOCAL = TARGETS.parent.parent / ".local"
 AUTH = {"Authorization": "Bearer agent-token"}
@@ -29,8 +30,9 @@ AUTH = {"Authorization": "Bearer agent-token"}
 def web() -> Any:
     store = Store(os.environ["PRODLEASH_DATABASE_URL"])
     store.create_tables()
+    trust_everything(os.environ["PRODLEASH_DATABASE_URL"], ["doctor"])
     token = hashlib.sha256(b"agent-token").hexdigest()
-    doctor = {"token_sha256": token, "owner": "owner", "targets": ["shop-prod", "shop-dev"]}
+    doctor = {"token_sha256": token, "version": "1", "owner": "owner", "targets": ["shop-prod", "shop-dev"]}
     people = {name: {"password": hash_password("pw")} for name in ("owner", "asha")}
     access = Access.model_validate({"agents": {"doctor": doctor}, "people": people})
     gateway = Gateway(store, access, load_targets(TARGETS), *connect())

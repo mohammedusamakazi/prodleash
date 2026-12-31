@@ -20,6 +20,9 @@ SESSION_SECONDS = 8 * 3600
 
 class Agent(Strict):
     token_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    version: str = Field(
+        min_length=1, max_length=50
+    )  # change it with the model, prompt or tools: trust starts again
     owner: str  # the person who runs the agent, and so may not approve what it proposes
     targets: tuple[str, ...]
 

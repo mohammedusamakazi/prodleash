@@ -17,6 +17,7 @@ from pydantic import Field
 INSTRUCTIONS = """\
 ProdLeash decides whether a change to production may happen. You propose; it reads the facts itself.
 - status "blocked": do not try the same thing another way. Tell your user what was blocked and why.
+- status "shadow": only recorded. You are not trusted with this kind of change yet; tell your user.
 - status "waiting": a person has to approve. Tell your user, and check later with get_change.
 - status "ready": it will be carried out shortly. Check with get_change.
 - status "running", "checking" or "undoing": still in progress. Check again shortly.

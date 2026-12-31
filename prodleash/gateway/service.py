@@ -11,8 +11,10 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from prodleash.autonomy import Level, outcome_for
 from prodleash.gateway.access import Access
 from prodleash.gateway.store import Row, Store, expire, record
+from prodleash.gateway.trust import Key, demote, level_of, promote, stopped_by
 from prodleash.impact import Impact, Outcome
 from prodleash.live.api import KubeApi
 from prodleash.live.plan import Plan, Proposal, Refused, make_plan
@@ -54,14 +56,23 @@ class Gateway:
             raise Refused("another change to this object is still open") from None
 
     def _save(self, proposal: Proposal, plan: Plan, decision: Decision) -> Row:
-        outcome, reasons = decision.outcome, list(decision.reasons)
+        reasons = list(decision.reasons)
+        action = f"{proposal.operation} {proposal.api_version}/{proposal.kind}"
+        version = self.access.agents[proposal.agent].version
+        key = Key(proposal.agent, version, action, decision.environment.value)
         with self.store.transaction() as db:
             expire(db)
+            if stopped_by(db):
+                raise Refused("a person has stopped all agent changes")
+            level = level_of(db, key)
+            outcome = outcome_for(level, decision.impact, decision.environment)
+            if outcome < decision.outcome:
+                reasons.append(f"{proposal.agent} has earned doing this without approval")
             # One proposal per agent at a time, so that parallel ones cannot slip under the limit.
             db.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", (proposal.agent,))
             recent = db.execute(
                 "select count(*) as n from changes where agent = %s and target = %s"
-                " and status not in ('blocked', 'waiting', 'rejected', 'expired', 'void', 'failed')"
+                " and status not in ('blocked', 'shadow', 'waiting', 'rejected', 'expired', 'void', 'failed')"
                 " and created_at > now() - interval '1 hour'",
                 (proposal.agent, proposal.target),
             ).fetchone()
@@ -74,10 +85,14 @@ class Gateway:
                 outcome = Outcome.ASK_ONE
                 reasons.append(f"{proposal.agent} already made {recent['n']} changes here in the last hour")
             status = {Outcome.ALLOW: "ready", Outcome.BLOCK: "blocked"}.get(outcome, "waiting")
+            if level is Level.SHADOW and status != "blocked":
+                status = "shadow"
             text = proposal.model_dump_json()
             uid = plan.live_version.partition("/")[0] if plan.live_version else None
             row: Row = {
                 "agent": proposal.agent,
+                "version": version,
+                "action": action,
                 "target": proposal.target,
                 "object": "/".join(
                     (proposal.api_version, proposal.kind, proposal.namespace or "", proposal.name)
@@ -127,6 +142,25 @@ class Gateway:
                 return self._count(db, row, person, approve)
         raise NotAllowed(refusal)
 
+    def mark_wrong(self, change_id: int, person: str) -> None:
+        """A person found out later that a change was bad, although the checks saw nothing."""
+        with self.store.transaction() as db:
+            row = db.execute(
+                "update changes set wrong = true where id = %s and not wrong"
+                " and status in ('done', 'verified') returning *",
+                (change_id,),
+            ).fetchone()
+            if row is None:
+                raise NotAllowed("only a finished change can be marked as wrong")
+            demote(db, row, f"{person} marked it as wrong")
+
+    def raise_trust(self, key: Key, person: str, seen: Level) -> None:
+        if person not in self.access.people or self.owner(key.agent) in (person, None):
+            raise NotAllowed("whoever runs the agent cannot raise its trust")
+        with self.store.transaction() as db:
+            if problem := promote(db, key, person, seen):
+                raise NotAllowed(problem)
+
     def owner(self, agent: str) -> str | None:
         known = self.access.agents.get(agent)
         return known.owner if known else None
@@ -150,7 +184,17 @@ class Gateway:
         return status
 
 
-SEALED = ("proposal", "change_hash", "live_uid", "environment", "impact", "outcome", "policy")
+SEALED = (
+    "version",
+    "action",
+    "proposal",
+    "change_hash",
+    "live_uid",
+    "environment",
+    "impact",
+    "outcome",
+    "policy",
+)
 
 
 def seal(row: Row) -> str:

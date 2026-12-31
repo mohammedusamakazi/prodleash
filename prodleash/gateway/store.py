@@ -38,7 +38,7 @@ create table if not exists changes (
 );
 alter table changes drop constraint if exists changes_status_check;
 alter table changes add constraint changes_status_check check (status in (
-  'blocked', 'waiting', 'ready', 'rejected', 'expired', 'void',
+  'blocked', 'shadow', 'waiting', 'ready', 'rejected', 'expired', 'void',
   'running', 'checking', 'undoing',
   'done', 'verified', 'undone', 'escalated', 'failed', 'unclear'));
 drop index if exists one_open_change_per_object;
@@ -50,6 +50,23 @@ create table if not exists approvals (
   seal      text not null,
   at        timestamptz not null default now(),
   primary key (change_id, person)
+);
+alter table changes add column if not exists version text not null default '';
+alter table changes add column if not exists action text not null default '';
+alter table changes add column if not exists wrong boolean not null default false;  -- said later by a person
+create table if not exists trust (
+  agent       text not null,
+  version     text not null,
+  action      text not null,
+  environment text not null,
+  level       integer not null check (level between 0 and 2),
+  since       timestamptz not null default clock_timestamp(),
+  primary key (agent, version, action, environment)
+);
+create table if not exists stop (  -- a row here stops all agent changes
+  only_one boolean primary key default true check (only_one),
+  person   text not null,
+  at       timestamptz not null default now()
 );
 create table if not exists audit (seq bigint primary key, line text not null);
 create or replace function audit_is_append_only() returns trigger language plpgsql as

@@ -3,6 +3,7 @@ agents:
   pipeline-doctor:
     # Make a token with `openssl rand -hex 32`, and store only its hash: printf %s "$TOKEN" | sha256sum
     token_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+    version: "1" # change it whenever the model, prompt or tools change; its trust then starts again
     owner: asha # the person who runs this agent, and so cannot approve what it proposes
     targets: [shop-dev, shop-prod]
 people:
