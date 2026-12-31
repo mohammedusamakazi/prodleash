@@ -95,6 +95,10 @@ class Executor:
             applied.undo(self.api)
         except CannotUndo as reason:
             return "escalated", f"{problem}. Not undone: {reason}"
+        if applied.proposal.operation == "create":  # taking it back means it is gone
+            p = applied.proposal
+            gone = Ref(p.kind, p.namespace or "", p.name)
+            healthy = replace(healthy, rolled_out=tuple(r for r in healthy.rolled_out if r != gone))
         verdict = self._watch(healthy)
         if verdict.worse or verdict.unknown:
             still = "; ".join(verdict.worse + verdict.unknown)
