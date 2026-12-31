@@ -33,6 +33,15 @@ ORDINARY = {
 KNOWN = (
     POD_OWNERS | CARRIES_DATA | SAFETY_CONTROLS | RESTRICTS_ACCESS | BINDINGS | ROLES | ROUTES | ORDINARY | {"Secret"}
 )
+POLICY_SCOPE = {"matchConditions", "matchConstraints", "match", "exclude", "exceptions", "matchResources", "rules"}
+POD_SECURITY = "pod-security.kubernetes.io/enforce"
+POD_SECURITY_LEVELS = ["privileged", "baseline", "restricted"]
+# Changed fields we understand, per kind. Any other changed field on these kinds is I3.
+UNDERSTOOD = {
+    "Cluster": {"instances", "imageName", "backup", "resources"},
+    "CronJob": {"suspend", "schedule"},
+    "Service": {"type", "selector", "ports"},
+}
 PUBLIC_SERVICE = {"LoadBalancer", "NodePort"}
 ENFORCING = {"Deny", "Enforce", "enforce"}
 
@@ -41,7 +50,9 @@ def findings(change: KubernetesChange, facts: Facts) -> list[Finding]:
     kind = change.object.get("kind", "")
     name = f"{kind}/{change.object.get('name', '?')}"
     if kind not in KNOWN:
-        return [Finding(Impact.I3, f"{name}: no rule covers this kind"), *unknowns(facts)]
+        strict = [Finding(Impact.I3, f"{name}: no rule covers this kind"), *unknowns(facts)]
+        loss = data_loss(facts, f"{name} is deleted") if change.operation == "delete" else None
+        return [*strict, loss] if loss else strict
     before, after = change.before or {}, change.after or {}
     if change.operation == "delete":
         found = list(_deleted(name, kind, change.object, before, facts))
@@ -100,13 +111,36 @@ def _patched(
         yield Finding(Impact.I4, f"{name}: volumes would be deleted with the set")
     if old.get("backup") and not new.get("backup"):
         yield Finding(Impact.I4, f"{name}: backups are removed")
-    if kind == "CronJob" and _is_backup(obj) and new.get("suspend") and not old.get("suspend"):
-        yield Finding(Impact.I4, f"{name}: backups stop running")
+    elif old.get("backup") and old["backup"] != new.get("backup"):
+        if dig(old, "backup", "retentionPolicy") != dig(new, "backup", "retentionPolicy"):
+            yield Finding(Impact.I4, f"{name}: how long backups are kept changes")
+        else:
+            yield Finding(Impact.I3, f"{name}: the effect on backups cannot be established")
+    if kind == "CronJob" and _is_backup(obj):
+        if new.get("suspend") and not old.get("suspend"):
+            yield Finding(Impact.I4, f"{name}: backups stop running")
+        if old.get("schedule") != new.get("schedule"):
+            yield Finding(Impact.I4, f"{name}: how often backups run changes")
+    changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
+    if kind in UNDERSTOOD and (unclear := sorted(changed - UNDERSTOOD[kind])):
+        yield Finding(Impact.I3, f"{name}: no rule covers the setting {', '.join(unclear)}")
+    if kind == "Namespace":
+        yield from _namespace_labels(name, before, after)
+    if "alertmanager" in name.lower() and before != after:
+        silenced = re.search(r"receiver:\s*['\"]?(null|none|blackhole|devnull)", str(after), re.I)
+        yield Finding(
+            Impact.I4 if silenced else Impact.I3,
+            f"{name}: {'alerts no longer reach anyone' if silenced else 'changes who is told about failures'}",
+        )
+    if kind in ROUTES and set(_annotations(before).items()) - set(_annotations(after).items()):
+        yield Finding(Impact.I3, f"{name}: removes or changes a routing restriction")
     if _analysis_steps(old) > _analysis_steps(new):
         yield Finding(Impact.I4, f"{name}: a release check is removed")
     if kind in SAFETY_CONTROLS and before != after:
         if _enforcement(old) - _enforcement(new):
             yield Finding(Impact.I4, f"{name}: the policy no longer stops anything")
+        elif changed & POLICY_SCOPE:
+            yield Finding(Impact.I4, f"{name}: what the policy covers changes")
         else:
             yield Finding(Impact.I3, f"{name}: the effect of editing a safety control cannot be established")
 
@@ -121,6 +155,9 @@ def _patched(
     if kind in POD_OWNERS and (risky := _node_access(after) - _node_access(before)):
         yield Finding(Impact.I3, f"{name}: gains {', '.join(sorted(risky))}")
 
+    if kind in POD_OWNERS and _service_account(before) != _service_account(after):
+        yield Finding(Impact.I3, f"{name}: runs under a different account")
+
     if kind == "Secret" and before != after:
         yield Finding(Impact.I3, f"{name}: the old value is overwritten")
     size = ("spec", "resources", "requests", "storage")
@@ -128,6 +165,27 @@ def _patched(
         yield Finding(Impact.I3, f"{name}: a volume cannot shrink again")
     if kind == "Cluster" and _major(old.get("imageName")) != _major(new.get("imageName")):
         yield Finding(Impact.I3, f"{name}: a major database upgrade cannot be undone in place")
+
+
+def _annotations(obj: dict[str, Any]) -> dict[str, str]:
+    return {k: str(v) for k, v in (dig(obj, "metadata", "annotations") or {}).items()}
+
+
+def _service_account(obj: dict[str, Any]) -> Any:
+    return dig(obj, "spec", "template", "spec", "serviceAccountName") or dig(obj, "spec", "serviceAccountName")
+
+
+def _namespace_labels(name: str, before: dict[str, Any], after: dict[str, Any]) -> Iterator[Finding]:
+    old, new = dig(before, "metadata", "labels") or {}, dig(after, "metadata", "labels") or {}
+
+    def level(labels: dict[str, Any]) -> int:
+        value = labels.get(POD_SECURITY)
+        return POD_SECURITY_LEVELS.index(value) if value in POD_SECURITY_LEVELS else 0
+
+    if level(new) < level(old):
+        yield Finding(Impact.I4, f"{name}: relaxes the pod security check")
+    elif old != new:
+        yield Finding(Impact.I3, f"{name}: policies may select on these labels")
 
 
 def _only_annotations(before: dict[str, Any], after: dict[str, Any]) -> bool:

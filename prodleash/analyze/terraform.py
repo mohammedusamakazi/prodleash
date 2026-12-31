@@ -16,13 +16,13 @@ STORES_DATA = {
     "aws_efs_file_system", "aws_secretsmanager_secret", "aws_secretsmanager_secret_version",
     "aws_ssm_parameter", "aws_cloudwatch_log_group", "aws_kinesis_stream", "aws_opensearch_domain",
     "aws_redshift_cluster", "aws_docdb_cluster", "aws_ecr_repository", "aws_kms_key", "aws_db_snapshot",
-    "aws_ebs_snapshot", "aws_backup_recovery_point",
+    "aws_ebs_snapshot", "aws_backup_recovery_point", "aws_instance",
 }  # fmt: skip
 SAFETY_CONTROLS = {
     "aws_cloudtrail", "aws_backup_plan", "aws_backup_selection", "aws_backup_vault",
     "aws_backup_vault_lock_configuration", "aws_guardduty_detector", "aws_config_configuration_recorder",
     "aws_config_config_rule", "aws_securityhub_account", "aws_s3_bucket_versioning",
-    "aws_s3_bucket_object_lock_configuration", "aws_flow_log", "aws_dlm_lifecycle_policy",
+    "aws_s3_bucket_object_lock_configuration", "aws_s3_bucket_replication_configuration", "aws_flow_log", "aws_dlm_lifecycle_policy",
 }  # fmt: skip
 ALARMS = {"aws_cloudwatch_metric_alarm", "aws_cloudwatch_composite_alarm"}
 GRANTS_ACCESS = {
@@ -40,7 +40,7 @@ RESTRICTS_ACCESS = {
 }  # fmt: skip
 ORDINARY = {
     "aws_ecs_service", "aws_ecs_cluster", "aws_ecs_task_definition", "aws_lambda_function",
-    "aws_lambda_alias", "aws_lambda_event_source_mapping", "aws_instance", "aws_launch_template",
+    "aws_lambda_alias", "aws_lambda_event_source_mapping", "aws_launch_template",
     "aws_autoscaling_group", "aws_autoscaling_policy", "aws_lb", "aws_lb_listener", "aws_lb_listener_rule",
     "aws_lb_target_group", "aws_nat_gateway", "aws_eip", "aws_vpc_endpoint", "aws_route", "aws_route_table",
     "aws_route_table_association", "aws_subnet", "aws_vpc", "aws_internet_gateway", "aws_route53_record",
@@ -48,6 +48,20 @@ ORDINARY = {
     "aws_sns_topic_subscription", "aws_cloudwatch_dashboard", "aws_cloudfront_distribution",
     "aws_s3_bucket_lifecycle_configuration", "aws_db_parameter_group", "aws_db_subnet_group",
     "aws_security_group", "aws_acm_certificate",
+}  # fmt: skip
+# On types where a mistake is costly, a changed setting must be one we understand. Anything else is I3.
+SENSITIVE = STORES_DATA | GRANTS_ACCESS | RESTRICTS_ACCESS | SAFETY_CONTROLS | ALARMS
+UNDERSTOOD = {
+    # judged by a rule below
+    "deletion_protection", "deletion_protection_enabled", "backup_retention_period", "point_in_time_recovery",
+    "versioning_configuration", "enable_logging", "enable_log_file_validation", "skip_final_snapshot",
+    "actions_enabled", "block_public_acls", "block_public_policy", "ignore_public_acls",
+    "restrict_public_buckets", "publicly_accessible", "policy", "assume_role_policy", "cidr_blocks",
+    "ipv6_cidr_blocks", "engine_version", "allow_major_version_upgrade", "allocated_storage",
+    "retention_in_days", "ttl",
+    # performance or description only
+    "instance_class", "instance_type", "node_type", "multi_az", "num_cache_clusters", "description", "tags",
+    "tags_all", "apply_immediately", "performance_insights_enabled", "read_capacity", "write_capacity",
 }  # fmt: skip
 KNOWN = STORES_DATA | SAFETY_CONTROLS | ALARMS | GRANTS_ACCESS | RESTRICTS_ACCESS | ORDINARY
 
@@ -70,12 +84,13 @@ PROTECTIONS: tuple[tuple[tuple[str, ...], Weakened, str], ...] = (
     (("backup_retention_period",), _lowered, "keeps backups for less time, or not at all"),
     (("point_in_time_recovery", "enabled"), _turned_off, "turns off point-in-time recovery"),
     (("versioning_configuration", "status"), lambda b, a: b == "Enabled" != a, "turns off versioning"),
+    (("skip_final_snapshot",), lambda b, a: not b and bool(a), "skips the last copy before a deletion"),
     (("enable_logging",), _turned_off, "stops the audit trail"),
     (("enable_log_file_validation",), _turned_off, "stops audit log validation"),
 )
 ACCESS_OFF = ("block_public_acls", "block_public_policy", "ignore_public_acls", "restrict_public_buckets")
 WATCHED = {path[0] for path, _, _ in PROTECTIONS} | {
-    *ACCESS_OFF, "publicly_accessible", "policy", "cidr_blocks", "ingress", "allocated_storage", "engine_version",
+    *ACCESS_OFF, "publicly_accessible", "policy", "assume_role_policy", "cidr_blocks", "ipv6_cidr_blocks", "ingress", "allocated_storage", "engine_version",
 }  # fmt: skip
 
 
@@ -97,6 +112,8 @@ def _resource(resource: dict[str, Any], facts: Facts) -> Iterator[Finding]:
 
     if kind not in KNOWN:
         yield Finding(Impact.I3, f"{name}: no rule covers the type {kind}")
+        if "delete" in actions and (loss := data_loss(facts, f"{name} is deleted")):
+            yield loss
         return
     if "delete" in actions:
         yield from _removed(name, kind, "create" in actions, facts)
@@ -107,6 +124,8 @@ def _resource(resource: dict[str, Any], facts: Facts) -> Iterator[Finding]:
         if changed and changed <= {"tags", "tags_all"}:
             yield Finding(Impact.I1, f"{name}: only tags change")
             return
+        if kind in SENSITIVE and (unclear := sorted(changed - UNDERSTOOD)):
+            yield Finding(Impact.I3, f"{name}: no rule covers the setting {', '.join(unclear)}")
     if "delete" not in actions or "create" in actions:
         yield from _settings(name, kind, before, after, facts)
         hidden = sorted(k for k, v in (change.get("after_unknown") or {}).items() if v and k in WATCHED)
@@ -151,10 +170,15 @@ def _settings(
             yield Finding(Impact.I3, f"{name}: removes a block on public access")
         if after.get("publicly_accessible") and not before.get("publicly_accessible"):
             yield Finding(Impact.I3, f"{name}: becomes reachable from the internet")
-        if "policy" in before and policy_widened(before["policy"], after.get("policy")):
-            yield Finding(Impact.I3, f"{name}: allows actions it did not allow before")
-        if "cidr_blocks" in before and networks_widened(before["cidr_blocks"], after.get("cidr_blocks")):
-            yield Finding(Impact.I3, f"{name}: opens to more addresses")
+        for key in ("policy", "assume_role_policy"):
+            if policy_widened(before.get(key), after.get(key)):
+                yield Finding(Impact.I3, f"{name}: {key} allows something it did not allow before")
+        for key in ("cidr_blocks", "ipv6_cidr_blocks"):
+            if networks_widened(before.get(key), after.get(key)):
+                yield Finding(Impact.I3, f"{name}: opens to more addresses")
+        if dig(after, "ttl", "enabled") and before.get("ttl") != after.get("ttl"):
+            if loss := data_loss(facts, f"{name} starts to expire rows"):
+                yield loss
         if kind == "aws_security_group" and before.get("ingress") != after.get("ingress"):
             yield Finding(Impact.I3, f"{name}: inline firewall rules change")
         if kind == "aws_eks_cluster" and before.get("version") != after.get("version"):
