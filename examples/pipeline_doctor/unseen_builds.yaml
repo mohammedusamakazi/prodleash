@@ -1,0 +1,1325 @@
+# Real failures in two repositories that the doctor was never tried on. Chosen and labelled before any model
+# saw them. One more step failed there, and is left out: an image could not be downloaded, and nobody repaired it.
+- id: platform-image-scan
+  url: https://github.com/mohammedusamakazi/muk-platform-modernization/actions/runs/47636082964/job/146039690363
+  commit: e905f4ed1b37778583376046b9874bb769674eba
+  causes:
+  - dependency
+  - configuration
+  repaired_by: 83bd90a
+  repaired_files:
+  - .github/workflows/_service-ci.yml
+  - legacypay/Dockerfile
+  - services/orders/Dockerfile
+  - services/payments/Dockerfile
+  run:
+    job:
+      name: ci / image (payments)
+      steps: []
+      environment: null
+    attempt: 1
+    recent_flaky_failures: 0
+    log: |-
+      │ usr/local/lib/python3.12/site-packages/uvicorn-0.55.0.dist-info/METADATA         │ python-pkg │        0        │    -    │
+      ├──────────────────────────────────────────────────────────────────────────────────┼────────────┼─────────────────┼─────────┤
+      │ usr/local/lib/python3.12/site-packages/wrapt-2.5.2.dist-info/METADATA            │ python-pkg │        0        │    -    │
+      └──────────────────────────────────────────────────────────────────────────────────┴────────────┴─────────────────┴─────────┘
+      Legend:
+      - '-': Not scanned
+      - '0': Clean (no security findings detected)
+
+
+      For OSS Maintainers: VEX Notice
+      --------------------------------
+      If you're an OSS maintainer and Trivy has detected vulnerabilities in your project that you believe are not actually exploitable, consider issuing a VEX (Vulnerability Exploitability eXchange) statement.
+      VEX allows you to communicate the actual status of vulnerabilities in your project, improving security transparency and reducing false positives for your users.
+      Learn more and start using VEX: https://trivy.dev/docs/v0.69/guide/supply-chain/vex/repo#publishing-vex-documents
+
+      To disable this notice, set the TRIVY_DISABLE_VEX_NOTICE environment variable.
+
+
+      muk-payments:ci (debian 13.8)
+      =============================
+      Total: 6 (HIGH: 6, CRITICAL: 0)
+
+      ┌─────────────────────────┬─────────────────┬──────────┬────────┬───────────────────┬──────────────────┬──────────────────────────────────────────────────────────────┐
+      │         Library         │  Vulnerability  │ Severity │ Status │ Installed Version │  Fixed Version   │                            Title                             │
+      ├─────────────────────────┼─────────────────┼──────────┼────────┼───────────────────┼──────────────────┼──────────────────────────────────────────────────────────────┤
+      │ libssl3t64              │ CVE-2026-107494 │ HIGH     │ fixed  │ 3.5.9-1~deb13u1   │ 3.5.10-1~deb13u1 │ openssl: OpenSSL: Denial of Service via unbounded QUIC frame │
+      │                         │                 │          │        │                   │                  │ queueing                                                     │
+      │                         │                 │          │        │                   │                  │ https://avd.aquasec.com/nvd/cve-2026-107494                  │
+      │                         ├─────────────────┤          │        │                   │                  ├──────────────────────────────────────────────────────────────┤
+      │                         │ CVE-2026-124709 │          │        │                   │                  │ openssl: openssl: Denial of Service via memory leak in QUIC  │
+      │                         │                 │          │        │                   │                  │ stream handling...                                           │
+      │                         │                 │          │        │                   │                  │ https://avd.aquasec.com/nvd/cve-2026-124709                  │
+      ├─────────────────────────┼─────────────────┤          │        │                   │                  ├──────────────────────────────────────────────────────────────┤
+      │ openssl                 │ CVE-2026-107494 │          │        │                   │                  │ openssl: OpenSSL: Denial of Service via unbounded QUIC frame │
+      │                         │                 │          │        │                   │                  │ queueing                                                     │
+      │                         │                 │          │        │                   │                  │ https://avd.aquasec.com/nvd/cve-2026-107494                  │
+      │                         ├─────────────────┤          │        │                   │                  ├──────────────────────────────────────────────────────────────┤
+      │                         │ CVE-2026-124709 │          │        │                   │                  │ openssl: openssl: Denial of Service via memory leak in QUIC  │
+      │                         │                 │          │        │                   │                  │ stream handling...                                           │
+      │                         │                 │          │        │                   │                  │ https://avd.aquasec.com/nvd/cve-2026-124709                  │
+      ├─────────────────────────┼─────────────────┤          │        │                   │                  ├──────────────────────────────────────────────────────────────┤
+      │ openssl-provider-legacy │ CVE-2026-107494 │          │        │                   │                  │ openssl: OpenSSL: Denial of Service via unbounded QUIC frame │
+      │                         │                 │          │        │                   │                  │ queueing                                                     │
+      │                         │                 │          │        │                   │                  │ https://avd.aquasec.com/nvd/cve-2026-107494                  │
+      │                         ├─────────────────┤          │        │                   │                  ├──────────────────────────────────────────────────────────────┤
+      │                         │ CVE-2026-124709 │          │        │                   │                  │ openssl: openssl: Denial of Service via memory leak in QUIC  │
+      │                         │                 │          │        │                   │                  │ stream handling...                                           │
+      │                         │                 │          │        │                   │                  │ https://avd.aquasec.com/nvd/cve-2026-124709                  │
+      └─────────────────────────┴─────────────────┴──────────┴────────┴───────────────────┴──────────────────┴──────────────────────────────────────────────────────────────┘
+      ##[error]Process completed with exit code 1.
+    files:
+      .github/workflows/ci-payments.yml: |
+        name: ci / payments
+
+        on:
+          workflow_dispatch:
+          pull_request:
+            paths:
+              - "services/payments/**"
+              - "contracts/**"
+              - ".github/workflows/_service-ci.yml"
+              - ".github/workflows/ci-payments.yml"
+          push:
+            branches: [main]
+            paths:
+              - "services/payments/**"
+              - "contracts/**"
+              - ".github/workflows/_service-ci.yml"
+              - ".github/workflows/ci-payments.yml"
+
+        permissions:
+          contents: read
+
+        jobs:
+          ci:
+            uses: ./.github/workflows/_service-ci.yml
+            with:
+              service: payments
+              path: services/payments
+              language: python
+- id: platform-terraform-format
+  url: https://github.com/mohammedusamakazi/muk-platform-modernization/actions/runs/46797186761/job/143174092979
+  commit: aaf84dac968f915654bf81edfbebed8a2191fe5d
+  causes:
+  - configuration
+  - real_bug
+  repaired_by: fd54d0b
+  repaired_files:
+  - infra/aws/main.tf
+  run:
+    job:
+      name: validate
+      steps:
+      - 'uses: actions/checkout@v6'
+      - 'uses: hashicorp/setup-terraform@v3'
+      - terraform fmt -check -recursive -diff
+      - |
+        terraform init -backend=false -input=false
+        terraform validate
+      - 'uses: terraform-linters/setup-tflint@v6'
+      - |
+        tflint --init
+        tflint --format compact
+      - 'uses: bridgecrewio/checkov-action@v12'
+      environment: null
+    attempt: 1
+    recent_flaky_failures: 0
+    log: |-
+      $ terraform fmt -check -recursive -diff
+      main.tf
+      --- old/main.tf
+      +++ new/main.tf
+      @@ -23,7 +23,7 @@
+         enable_nat_gateway = true
+         single_nat_gateway = true # cost over resilience: this is a demo environment
+
+      -  public_subnet_tags  = {
+      +  public_subnet_tags = {
+           "kubernetes.io/role/elb" = 1
+         }
+         private_subnet_tags = {
+      @@ -45,12 +45,12 @@
+         subnet_ids = module.vpc.private_subnets
+
+         addons = {
+      -    coredns                = {}
+      -    kube-proxy             = {}
+      +    coredns    = {}
+      +    kube-proxy = {}
+           eks-pod-identity-agent = {
+             before_compute = true
+           }
+      -    vpc-cni                = {
+      +    vpc-cni = {
+             before_compute = true
+           }
+         }
+      ##[error]Terraform exited with code 3.
+      ##[error]Process completed with exit code 1.
+    files:
+      .github/workflows/terraform.yml: |
+        # Static checks for the optional AWS infrastructure. Nothing is ever applied:
+        # no AWS account or credentials are needed.
+        name: terraform
+
+        on:
+          workflow_dispatch:
+          pull_request:
+            paths: ["infra/**", ".github/workflows/terraform.yml"]
+          push:
+            branches: [main]
+            paths: ["infra/**", ".github/workflows/terraform.yml"]
+
+        permissions:
+          contents: read
+
+        jobs:
+          validate:
+            runs-on: ubuntu-24.04
+            timeout-minutes: 15
+            defaults:
+              run:
+                working-directory: infra/aws
+            steps:
+              - uses: actions/checkout@v6
+              - uses: hashicorp/setup-terraform@v3
+                with:
+                  terraform_version: 1.17.2
+              - name: terraform fmt
+                run: terraform fmt -check -recursive -diff
+              - name: terraform validate
+                run: |
+                  terraform init -backend=false -input=false
+                  terraform validate
+              - uses: terraform-linters/setup-tflint@v6
+              - name: tflint
+                run: |
+                  tflint --init
+                  tflint --format compact
+              - name: checkov (report only)
+                uses: bridgecrewio/checkov-action@v12
+                with:
+                  directory: infra/aws
+                  framework: terraform
+                  soft_fail: true # findings are reviewed in docs/production.md, not hidden
+- id: platform-install
+  url: https://github.com/mohammedusamakazi/muk-platform-modernization/actions/runs/46675976948/job/142743806772
+  commit: 0e3ddb0197b4ec93434088b0b72371c08db56e1a
+  causes:
+  - infrastructure
+  repaired_by: 341abc6
+  repaired_files:
+  - scripts/install-platform.sh
+  run:
+    job:
+      name: deploy and verify
+      steps: []
+      environment: null
+    attempt: 1
+    recent_flaky_failures: 0
+    log: |-
+      $ make platform
+      ./scripts/install-platform.sh
+
+      ==> Envoy Gateway v1.9.4
+      Release "eg" does not exist. Installing it now.
+      Pulled: docker.io/envoyproxy/gateway-helm:v1.9.4
+      Digest: sha256:34ea35e4e79924115ed18f454caaa26d0d416cd5536de53f10a2b1f419776e44
+      NAME: eg
+      LAST DEPLOYED: Tue Dec  1 15:11:44 2026
+      NAMESPACE: envoy-gateway-system
+      STATUS: deployed
+      REVISION: 1
+      TEST SUITE: None
+      NOTES:
+      **************************************************************************
+      *** PLEASE BE PATIENT: Envoy Gateway may take a few minutes to install ***
+      **************************************************************************
+
+      Envoy Gateway is an open source project for managing Envoy Proxy as a standalone or Kubernetes-based application gateway.
+
+      Thank you for installing Envoy Gateway! 🎉
+
+      Your release is named: eg. 🎉
+
+      Your release is in namespace: envoy-gateway-system. 🎉
+
+      To learn more about the release, try:
+
+        $ helm status eg -n envoy-gateway-system
+        $ helm get all eg -n envoy-gateway-system
+
+      To have a quickstart of Envoy Gateway, please refer to https://gateway.envoyproxy.io/latest/tasks/quickstart.
+
+      To get more details, please visit https://gateway.envoyproxy.io and https://github.com/envoyproxy/gateway.
+
+      ==> CloudNativePG chart 0.29.2
+      Release "cnpg" does not exist. Installing it now.
+      Error: failed to fetch https://github.com/cloudnative-pg/charts/releases/download/cloudnative-pg-v0.29.2/cloudnative-pg-0.29.2.tgz : 618
+      make: *** [Makefile:20: platform] Error 1
+      ##[error]Process completed with exit code 2.
+    files:
+      .github/workflows/e2e-kind.yml: |
+        # Deploys the whole system to a throwaway kind cluster on the GitHub runner,
+        # runs the smoke and load tests through the gateway, then deletes the cluster.
+        name: e2e (kind)
+
+        on:
+          pull_request:
+          push:
+            branches: [main]
+          workflow_dispatch:
+          workflow_call:
+            inputs:
+              ref:
+                description: Git ref to deploy (used by the phase matrix)
+                required: false
+                type: string
+                default: ""
+
+        concurrency:
+          group: e2e-${{ github.ref }}-${{ inputs.ref }}
+          cancel-in-progress: true
+
+        permissions:
+          contents: read
+
+        jobs:
+          e2e:
+            name: deploy and verify ${{ inputs.ref }}
+            runs-on: ubuntu-24.04
+            timeout-minutes: 45
+            steps:
+              - uses: actions/checkout@v6
+                with:
+                  ref: ${{ inputs.ref }}
+
+              - name: Load pinned versions
+                run: grep -E '^[A-Z0-9_]+=' versions.env >> "$GITHUB_ENV"
+
+              - uses: azure/setup-helm@v4
+                with:
+                  version: ${{ env.HELM_VERSION }}
+              - uses: azure/setup-kubectl@v4
+                with:
+                  version: ${{ env.KUBECTL_VERSION }}
+              - uses: actions/setup-python@v6
+                with:
+                  python-version: "3.12"
+              - name: Install kind
+                run: |
+                  curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+                  sudo install kind /usr/local/bin/kind && kind version
+
+              - name: Create cluster
+                run: make cluster
+              - name: Install platform
+                run: make platform
+              - name: Build and load images
+                run: make images
+              - name: Deploy
+                run: make deploy
+              - name: Smoke tests
+                run: make smoke
+              - name: Load test
+                run: make load
+
+              - name: Diagnose
+                if: failure()
+                run: make diagnose
+              - name: Delete cluster
+                if: always()
+                run: make down
+      Makefile: "# Northwind Goods: monolith-to-microservices migration.\n# Prerequisites: Docker, kind, kubectl, helm, python3 (versions pinned in versions.env).\n\ninclude versions.env\nexport\n\nCLUSTER ?= northwind\n\n.PHONY: help up cluster platform images deploy smoke load diagnose down\n\nhelp: ## Show the available targets\n\t@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf \"  %-10s %s\\n\", $$1, $$2}'\n\nup: cluster platform images deploy ## Create the kind cluster and deploy everything\n\ncluster: ## Create a local kind cluster\n\tkind create cluster --name $(CLUSTER) --image $(KIND_NODE_IMAGE) --config deploy/kind/cluster.yaml --wait 120s\n\nplatform: ## Install gateway, Postgres operator and observability\n\t./scripts/install-platform.sh\n\nimages: ## Build all images and load them into kind\n\t./scripts/build-images.sh\n\ndeploy: ## Apply the kind overlay and wait for readiness\n\t./scripts/deploy.sh\n\nsmoke: ## Run end-to-end smoke tests through the gateway\n\t./scripts/smoke.sh\n\nload: ## Run a short k6 load test inside the cluster\n\t./scripts/load.sh\n\ndiagnose: ## Print pods, events and logs (used by CI on failure)\n\t./scripts/diagnose.sh\n\ndown: ## Delete the kind cluster\n\tkind delete cluster --name $(CLUSTER)\n"
+      scripts/install-platform.sh: |
+        #!/usr/bin/env bash
+        # Installs the shared platform: Envoy Gateway, CloudNativePG, Prometheus + Grafana, Jaeger and the OTel Collector.
+        source "$(dirname "$0")/lib.sh"
+
+        log "Envoy Gateway $ENVOY_GATEWAY_VERSION"
+        helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
+          --version "$ENVOY_GATEWAY_VERSION" \
+          --namespace envoy-gateway-system --create-namespace \
+          --wait --timeout 5m
+
+        if [[ "${SKIP_CNPG:-0}" != "1" ]]; then # on AWS, RDS replaces the in-cluster operator
+          log "CloudNativePG chart $CNPG_CHART_VERSION"
+          helm repo add cnpg https://cloudnative-pg.github.io/charts --force-update >/dev/null
+          helm upgrade --install cnpg cnpg/cloudnative-pg \
+            --version "$CNPG_CHART_VERSION" \
+            --namespace cnpg-system --create-namespace \
+            --wait --timeout 5m
+        fi
+
+        log "kube-prometheus-stack chart $KPS_CHART_VERSION"
+        helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update >/dev/null
+        helm upgrade --install kps prometheus-community/kube-prometheus-stack \
+          --version "$KPS_CHART_VERSION" \
+          --namespace monitoring --create-namespace \
+          --values "$ROOT/deploy/platform/kube-prometheus-stack.values.yaml" \
+          --wait --timeout 10m
+
+        log "Jaeger + OpenTelemetry Collector"
+        kubectl apply -k "$ROOT/deploy/platform/observability"
+        kubectl -n observability rollout status deployment/jaeger --timeout=5m
+        kubectl -n observability rollout status deployment/otel-collector --timeout=5m
+- id: platform-python-tests
+  url: https://github.com/mohammedusamakazi/muk-platform-modernization/actions/runs/46675977455/job/142743810333
+  commit: 0e3ddb0197b4ec93434088b0b72371c08db56e1a
+  causes:
+  - real_bug
+  - configuration
+  repaired_by: 341abc6
+  repaired_files:
+  - services/orders/tests/contracts.py
+  run:
+    job:
+      name: ci / test (orders)
+      steps: []
+      environment: null
+    attempt: 1
+    recent_flaky_failures: 0
+    log: |2-
+          schema = json.loads((CONTRACTS / f"{name}.schema.json").read_text())
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/pathlib.py:1027: in read_text
+          with self.open(mode='r', encoding=encoding, errors=errors) as f:
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+      self = PosixPath('/home/runner/work/northwind-platform-modernization/northwind-platform-modernization/services/contracts/events/order-cancelled.schema.json')
+      mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+          def open(self, mode='r', buffering=-1, encoding=None,
+                   errors=None, newline=None):
+              """
+              Open the file pointed to by this path and return a file object, as
+              the built-in open() function does.
+              """
+              if "b" not in mode:
+                  encoding = io.text_encoding(encoding)
+      >       return io.open(self, mode, buffering, encoding, errors, newline)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      E       FileNotFoundError: [Errno 2] No such file or directory: '/home/runner/work/northwind-platform-modernization/northwind-platform-modernization/services/contracts/events/order-cancelled.schema.json'
+
+      /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/pathlib.py:1013: FileNotFoundError
+      ----------------------------- Captured stderr call -----------------------------
+      2026-12-01 15:11:35,473 INFO httpx HTTP Request: POST http://testserver/api/orders "HTTP/1.1 202 Accepted"
+      2026-12-01 15:11:35,483 INFO httpx HTTP Request: GET http://testserver/api/orders/4c2750f7-cdf1-4ba6-bf25-d99938c5788e "HTTP/1.1 200 OK"
+      ------------------------------ Captured log call -------------------------------
+      INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/orders "HTTP/1.1 202 Accepted"
+      INFO     httpx:_client.py:1025 HTTP Request: GET http://testserver/api/orders/4c2750f7-cdf1-4ba6-bf25-d99938c5788e "HTTP/1.1 200 OK"
+      _____________________ test_consumes_the_canonical_examples _____________________
+
+      client = <starlette.testclient.TestClient object at 0x7f109fc7aa50>
+
+          def test_consumes_the_canonical_examples(client):
+              for name, handlers in [("stock-rejected", saga.INVENTORY_HANDLERS),
+                                     ("payment-captured", saga.PAYMENTS_HANDLERS),
+                                     ("payment-declined", saga.PAYMENTS_HANDLERS)]:
+      >           event = example(name)
+                          ^^^^^^^^^^^^^
+
+      tests/test_orders.py:87:
+      _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      tests/contracts.py:17: in example
+          return json.loads((CONTRACTS / "examples" / f"{name}.json").read_text())
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/pathlib.py:1027: in read_text
+          with self.open(mode='r', encoding=encoding, errors=errors) as f:
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+      self = PosixPath('/home/runner/work/northwind-platform-modernization/northwind-platform-modernization/services/contracts/events/examples/stock-rejected.json')
+      mode = 'r', buffering = -1, encoding = 'locale', errors = None, newline = None
+
+          def open(self, mode='r', buffering=-1, encoding=None,
+                   errors=None, newline=None):
+              """
+              Open the file pointed to by this path and return a file object, as
+              the built-in open() function does.
+              """
+              if "b" not in mode:
+                  encoding = io.text_encoding(encoding)
+      >       return io.open(self, mode, buffering, encoding, errors, newline)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      E       FileNotFoundError: [Errno 2] No such file or directory: '/home/runner/work/northwind-platform-modernization/northwind-platform-modernization/services/contracts/events/examples/stock-rejected.json'
+
+      /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/pathlib.py:1013: FileNotFoundError
+      =============================== warnings summary ===============================
+      ../../../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/testclient.py:1
+        /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+          from starlette.testclient import TestClient as TestClient  # noqa
+
+      -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+      =========================== short test summary info ============================
+      FAILED tests/test_orders.py::test_place_order_emits_a_valid_order_placed - FileNotFoundError: [Errno 2] No such file or directory: '/home/runner/work/northwind-platform-modernization/northwind-platform-modernization/services/contracts/events/order-placed.schema.json'
+      FAILED tests/test_orders.py::test_payment_captured_confirms - FileNotFoundError: [Errno 2] No such file or directory: '/home/runner/work/northwind-platform-modernization/northwind-platform-modernization/services/contracts/events/order-confirmed.schema.json'
+      FAILED tests/test_orders.py::test_payment_declined_cancels_and_triggers_compensation - FileNotFoundError: [Errno 2] No such file or directory: '/home/runner/work/northwind-platform-modernization/northwind-platform-modernization/services/contracts/events/order-cancelled.schema.json'
+      FAILED tests/test_orders.py::test_consumes_the_canonical_examples - FileNotFoundError: [Errno 2] No such file or directory: '/home/runner/work/northwind-platform-modernization/northwind-platform-modernization/services/contracts/events/examples/stock-rejected.json'
+      4 failed, 4 passed, 1 warning in 0.40s
+      ##[error]Process completed with exit code 1.
+    files:
+      .github/workflows/ci-orders.yml: |
+        name: ci / orders
+
+        on:
+          workflow_dispatch:
+          pull_request:
+            paths:
+              - "services/orders/**"
+              - "contracts/**"
+              - ".github/workflows/_service-ci.yml"
+              - ".github/workflows/ci-orders.yml"
+          push:
+            branches: [main]
+            paths:
+              - "services/orders/**"
+              - "contracts/**"
+              - ".github/workflows/_service-ci.yml"
+              - ".github/workflows/ci-orders.yml"
+
+        permissions:
+          contents: read
+
+        jobs:
+          ci:
+            uses: ./.github/workflows/_service-ci.yml
+            with:
+              service: orders
+              path: services/orders
+              language: python
+      services/orders/tests/test_orders.py: |2
+            assert status(client, order_id) == ("CANCELLED", "payment_declined")
+            [event] = outbox("OrderCancelled")
+            assert_matches_contract(event, "order-cancelled")
+
+
+        def test_stock_rejected_cancels(client):
+            order_id = place(client, ("NW-1012", 1))
+            deliver(saga.INVENTORY_HANDLERS, "StockRejected", order_id=order_id,
+                    reason="out_of_stock", sku="NW-1012")
+            assert status(client, order_id) == ("CANCELLED", "out_of_stock")
+
+
+        def test_late_events_do_not_reopen_a_final_order(client):
+            order_id = place(client, ("NW-1001", 1))
+            deliver(saga.INVENTORY_HANDLERS, "StockRejected", order_id=order_id,
+                    reason="out_of_stock", sku="NW-1001")
+            deliver(saga.PAYMENTS_HANDLERS, "PaymentCaptured", order_id=order_id,
+                    payment_id=str(uuid.uuid4()), amount_cents=3400, currency="USD")
+            assert status(client, order_id) == ("CANCELLED", "out_of_stock")
+
+
+        def test_consumes_the_canonical_examples(client):
+            for name, handlers in [("stock-rejected", saga.INVENTORY_HANDLERS),
+                                   ("payment-captured", saga.PAYMENTS_HANDLERS),
+                                   ("payment-declined", saga.PAYMENTS_HANDLERS)]:
+                event = example(name)
+                event["event_id"] = str(uuid.uuid4())
+                assert handle_event(event, handlers, "test") is True
+
+
+        def test_unknown_sku_is_rejected(client):
+            body = {"customer_id": "cust-1", "items": [{"sku": "NW-9999", "quantity": 1}]}
+            assert client.post("/api/orders", json=body).status_code == 422
+
+
+        def test_backfill_converts_dollars_to_cents():
+            assert to_cents(Decimal("48.50")) == 4850
+            assert to_cents(Decimal("249.00")) == 24900
+      contracts/events/examples/stock-rejected.json: |
+        {
+          "event_id": "0b7d4f1a-2c3e-4d5f-8a9b-000000000004",
+          "event_type": "StockRejected",
+          "event_version": 1,
+          "occurred_at": "2026-11-30T10:15:00Z",
+          "producer": "inventory",
+          "data": {
+            "order_id": "3f2c8a4e-9b1d-4c7e-a5f0-1d2e3f4a5b6c",
+            "reason": "out_of_stock",
+            "sku": "NW-1012"
+          }
+        }
+      contracts/events/order-cancelled.schema.json: |
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "$id": "https://northwind.example/contracts/events/order-cancelled.schema.json",
+          "title": "OrderCancelled",
+          "description": "The order will not be fulfilled. Compensation: inventory releases any reservation. Published on topic `orders.events`, keyed by order_id.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "event_id",
+            "event_type",
+            "event_version",
+            "occurred_at",
+            "producer",
+            "data"
+          ],
+          "properties": {
+            "event_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "event_type": {
+              "const": "OrderCancelled"
+            },
+            "event_version": {
+              "const": 1
+            },
+            "occurred_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "producer": {
+              "type": "string",
+              "minLength": 1
+            },
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "order_id",
+                "reason"
+              ],
+              "properties": {
+                "order_id": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "reason": {
+                  "enum": [
+                    "out_of_stock",
+                    "payment_declined"
+                  ]
+                }
+              }
+            }
+          }
+        }
+- id: platform-diagrams
+  url: https://github.com/mohammedusamakazi/muk-platform-modernization/actions/runs/46671661044/job/142728234904
+  commit: 84d99e3d62f7dc24150580b57fcdf6bab9f2c450
+  causes:
+  - configuration
+  repaired_by: 4cec24c
+  repaired_files:
+  - .github/workflows/diagrams.yml
+  - docs/diagrams/puppeteer.config.json
+  run:
+    job:
+      name: render
+      steps:
+      - 'uses: actions/checkout@v6'
+      - 'uses: actions/setup-node@v6'
+      - |
+        mkdir -p rendered
+        for source in docs/diagrams/*.mmd; do
+          npx --yes @mermaid-js/mermaid-cli@11.17.1 \
+            --input "$source" \
+            --output "rendered/$(basename "${source%.mmd}").svg" \
+            --configFile docs/diagrams/mermaid.config.json \
+            --backgroundColor "#F6F5F1"
+        done
+      - 'uses: actions/upload-artifact@v6'
+      environment: null
+    attempt: 1
+    recent_flaky_failures: 0
+    log: |-
+      $ mkdir -p rendered
+      Generating single mermaid chart
+
+      Error: Failed to launch the browser process:  Code: null
+
+      stderr:
+      [1201/144909.977297:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:144] No usable sandbox! If you are running on Ubuntu 23.10+ or another Linux distro that has disabled unprivileged user namespaces with AppArmor, see https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md. Otherwise see https://chromium.googlesource.com/chromium/src/+/main/docs/linux/suid_sandbox_development.md for more information on developing with the (older) SUID sandbox. If you want to live dangerously and need an immediate workaround, you can try using --no-sandbox.
+
+      TROUBLESHOOTING: https://pptr.dev/troubleshooting
+
+          at ChildProcess.onClose (file:///home/runner/.npm/_npx/804e18c6e83ca4ff/node_modules/@puppeteer/browsers/lib/launch.js:348:24)
+          at ChildProcess.emit (node:events:531:35)
+          at ChildProcess._handle.onexit (node:internal/child_process:293:12)
+
+      ##[error]Process completed with exit code 1.
+    files:
+      .github/workflows/diagrams.yml: |
+        # Renders every Mermaid source in docs/diagrams to SVG with the project theme.
+        # Fails on a syntax error; the rendered SVGs are attached to the run.
+        name: diagrams
+
+        on:
+          pull_request:
+            paths: ["docs/diagrams/**", ".github/workflows/diagrams.yml"]
+          push:
+            branches: [main]
+            paths: ["docs/diagrams/**", ".github/workflows/diagrams.yml"]
+
+        permissions:
+          contents: read
+
+        jobs:
+          render:
+            runs-on: ubuntu-24.04
+            timeout-minutes: 10
+            steps:
+              - uses: actions/checkout@v6
+              - uses: actions/setup-node@v6
+                with:
+                  node-version: "22"
+              - name: Render Mermaid to SVG
+                run: |
+                  mkdir -p rendered
+                  for source in docs/diagrams/*.mmd; do
+                    npx --yes @mermaid-js/mermaid-cli@11.17.1 \
+                      --input "$source" \
+                      --output "rendered/$(basename "${source%.mmd}").svg" \
+                      --configFile docs/diagrams/mermaid.config.json \
+                      --backgroundColor "#F6F5F1"
+                  done
+              - uses: actions/upload-artifact@v6
+                with:
+                  name: diagrams
+                  path: rendered/
+- id: platform-deploy
+  url: https://github.com/mohammedusamakazi/muk-platform-modernization/actions/runs/46671660928/job/142728233993
+  commit: 84d99e3d62f7dc24150580b57fcdf6bab9f2c450
+  causes:
+  - configuration
+  repaired_by: 9c9508a
+  repaired_files:
+  - scripts/deploy.sh
+  - services/catalog/Dockerfile
+  - services/inventory/Dockerfile
+  run:
+    job:
+      name: deploy and verify
+      steps: []
+      environment: null
+    attempt: 1
+    recent_flaky_failures: 0
+    log: |-
+      $ make deploy
+      ./scripts/deploy.sh
+
+      ==> apply deploy/overlays/kind
+      namespace/northwind created
+      configmap/northwind-config created
+      configmap/northwind-dashboard created
+      service/catalog created
+      service/inventory created
+      service/legacypay created
+      service/orders created
+      service/payments created
+      service/redpanda created
+      deployment.apps/catalog created
+      deployment.apps/inventory created
+      deployment.apps/legacypay created
+      deployment.apps/orders created
+      deployment.apps/payments created
+      statefulset.apps/redpanda created
+      job.batch/catalog-seed created
+      job.batch/inventory-seed created
+      gateway.gateway.networking.k8s.io/northwind created
+      gatewayclass.gateway.networking.k8s.io/northwind created
+      httproute.gateway.networking.k8s.io/storefront created
+      podmonitor.monitoring.coreos.com/northwind created
+      cluster.postgresql.cnpg.io/catalog-db created
+      cluster.postgresql.cnpg.io/inventory-db created
+      cluster.postgresql.cnpg.io/orders-db created
+      cluster.postgresql.cnpg.io/payments-db created
+
+      ==> wait for databases
+      cluster.postgresql.cnpg.io/catalog-db condition met
+      cluster.postgresql.cnpg.io/inventory-db condition met
+      cluster.postgresql.cnpg.io/orders-db condition met
+      cluster.postgresql.cnpg.io/payments-db condition met
+
+      ==> wait for Redpanda and create topics
+      partitioned roll out complete: 1 new pods have been updated...
+      TOPIC          STATUS
+      orders.events  OK
+      TOPIC             STATUS
+      inventory.events  OK
+      TOPIC            STATUS
+      payments.events  OK
+      NAME              PARTITIONS  REPLICAS
+      inventory.events  3           1
+      orders.events     3           1
+      payments.events   3           1
+
+      ==> wait for workloads
+      Waiting for deployment "catalog" rollout to finish: 0 of 1 updated replicas are available...
+      error: deployment "catalog" exceeded its progress deadline
+      make: *** [Makefile:26: deploy] Error 1
+      ##[error]Process completed with exit code 2.
+    files:
+      .github/workflows/e2e-kind.yml: |
+        # Deploys the whole system to a throwaway kind cluster on the GitHub runner,
+        # runs the smoke and load tests through the gateway, then deletes the cluster.
+        name: e2e (kind)
+
+        on:
+          pull_request:
+          push:
+            branches: [main]
+          workflow_dispatch:
+          workflow_call:
+            inputs:
+              ref:
+                description: Git ref to deploy (used by the phase matrix)
+                required: false
+                type: string
+                default: ""
+
+        concurrency:
+          group: e2e-${{ github.ref }}-${{ inputs.ref }}
+          cancel-in-progress: true
+
+        permissions:
+          contents: read
+
+        jobs:
+          e2e:
+            name: deploy and verify ${{ inputs.ref }}
+            runs-on: ubuntu-24.04
+            timeout-minutes: 45
+            steps:
+              - uses: actions/checkout@v6
+                with:
+                  ref: ${{ inputs.ref }}
+
+              - name: Load pinned versions
+                run: grep -E '^[A-Z0-9_]+=' versions.env >> "$GITHUB_ENV"
+
+              - uses: azure/setup-helm@v4
+                with:
+                  version: ${{ env.HELM_VERSION }}
+              - uses: azure/setup-kubectl@v4
+                with:
+                  version: ${{ env.KUBECTL_VERSION }}
+              - uses: actions/setup-python@v6
+                with:
+                  python-version: "3.12"
+              - name: Install kind
+                run: |
+                  curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+                  sudo install kind /usr/local/bin/kind && kind version
+
+              - name: Create cluster
+                run: make cluster
+              - name: Install platform
+                run: make platform
+              - name: Build and load images
+                run: make images
+              - name: Deploy
+                run: make deploy
+              - name: Smoke tests
+                run: make smoke
+              - name: Load test
+                run: make load
+
+              - name: Diagnose
+                if: failure()
+                run: make diagnose
+              - name: Delete cluster
+                if: always()
+                run: make down
+      Makefile: "# Northwind Goods: monolith-to-microservices migration.\n# Prerequisites: Docker, kind, kubectl, helm, python3 (versions pinned in versions.env).\n\ninclude versions.env\nexport\n\nCLUSTER ?= northwind\n\n.PHONY: help up cluster platform images deploy smoke load diagnose down\n\nhelp: ## Show the available targets\n\t@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf \"  %-10s %s\\n\", $$1, $$2}'\n\nup: cluster platform images deploy ## Create the kind cluster and deploy everything\n\ncluster: ## Create a local kind cluster\n\tkind create cluster --name $(CLUSTER) --image $(KIND_NODE_IMAGE) --config deploy/kind/cluster.yaml --wait 120s\n\nplatform: ## Install gateway, Postgres operator and observability\n\t./scripts/install-platform.sh\n\nimages: ## Build all images and load them into kind\n\t./scripts/build-images.sh\n\ndeploy: ## Apply the kind overlay and wait for readiness\n\t./scripts/deploy.sh\n\nsmoke: ## Run end-to-end smoke tests through the gateway\n\t./scripts/smoke.sh\n\nload: ## Run a short k6 load test inside the cluster\n\t./scripts/load.sh\n\ndiagnose: ## Print pods, events and logs (used by CI on failure)\n\t./scripts/diagnose.sh\n\ndown: ## Delete the kind cluster\n\tkind delete cluster --name $(CLUSTER)\n"
+      scripts/deploy.sh: |
+        #!/usr/bin/env bash
+        # Applies the kind overlay and waits until every database, job and workload is ready.
+        source "$(dirname "$0")/lib.sh"
+
+        log "apply deploy/overlays/kind"
+        kubectl apply -k "$ROOT/deploy/overlays/kind"
+
+        log "wait for databases"
+        kubectl -n "$NS" wait --for=condition=Ready clusters.postgresql.cnpg.io --all --timeout=10m
+
+        if kubectl -n "$NS" get statefulset redpanda >/dev/null 2>&1; then
+          log "wait for Redpanda and create topics"
+          kubectl -n "$NS" rollout status statefulset/redpanda --timeout=5m
+          "$ROOT/scripts/create-topics.sh"
+        fi
+
+        log "wait for workloads"
+        for deployment in $(kubectl -n "$NS" get deployments -o name); do
+          kubectl -n "$NS" rollout status "$deployment" --timeout=10m
+        done
+
+        for job in $(kubectl -n "$NS" get jobs -o name); do
+          log "wait for $job"
+          kubectl -n "$NS" wait --for=condition=complete "$job" --timeout=10m
+        done
+
+        log "wait for the gateway"
+        kubectl -n "$NS" wait --for=condition=Programmed gateway/northwind --timeout=5m
+        kubectl -n "$NS" get pods
+- id: delivery-wait
+  url: https://github.com/mohammedusamakazi/muk-delivery-platform/actions/runs/47642678755/job/146060398962
+  commit: 8f5aac512dd07bf6063f796b231f9ae547197cc1
+  causes:
+  - configuration
+  - real_bug
+  repaired_by: d2f022c
+  repaired_files:
+  - gitops/apps/base/catalog-seed.yaml
+  - gitops/apps/base/inventory-seed.yaml
+  - gitops/apps/data/topics.yaml
+  - scripts/bootstrap.sh
+  - scripts/lib.sh
+  run:
+    job:
+      name: e2e
+      steps:
+      - 'uses: actions/checkout@v6'
+      - grep -E '^[A-Z0-9_]+=' versions.env >> "$GITHUB_ENV"
+      - |
+        if python3 scripts/set-images.py show dev | grep -q 'sha256:0000000000'; then
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          echo "::notice title=No release yet::dev has placeholder digests. Merge the first release pull request (see README, First release) and this job deploys it."
+        else
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          python3 scripts/set-images.py show dev
+        fi
+      - 'uses: azure/setup-helm@v4'
+      - 'uses: azure/setup-kubectl@v4'
+      - |
+        curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+        sudo install kind /usr/local/bin/kind && kind version
+        curl -fsSLo kubectl-argo-rollouts "https://github.com/argoproj/argo-rollouts/releases/download/${ROLLOUTS_VERSION}/kubectl-argo-rollouts-linux-amd64"
+        sudo install kubectl-argo-rollouts /usr/local/bin/kubectl-argo-rollouts
+      - make cluster
+      - make bootstrap ENV=dev REVISION="$REVISION"
+      - make wait
+      - make gate
+      - make smoke
+      - make demo-bad REVISION="$REVISION"
+      - make demo-good REVISION="$REVISION"
+      - make diagnose
+      - make down
+      environment: null
+    attempt: 1
+    recent_flaky_failures: 0
+    log: |-
+      $ make wait
+      ./scripts/wait-healthy.sh
+
+      ==> waiting up to 1500s for 9 Applications to be Synced and Healthy
+      11:15:12  0/9 ready
+      11:15:34  0/9 ready
+      11:15:54  0/9 ready
+      11:16:15  0/9 ready
+      11:16:36  0/9 ready
+      11:16:56  1/9 ready
+      11:17:17  4/9 ready
+      11:17:37  7/9 ready
+      11:17:57  7/9 ready
+      11:18:18  7/9 ready
+      11:18:38  7/9 ready
+      11:18:58  7/9 ready
+      11:19:19  7/9 ready
+      11:19:39  7/9 ready
+      11:20:00  7/9 ready
+      11:20:20  7/9 ready
+      11:20:40  7/9 ready
+      11:21:01  7/9 ready
+      11:21:21  7/9 ready
+      11:21:41  7/9 ready
+      11:22:02  7/9 ready
+      11:22:22  7/9 ready
+      11:22:42  7/9 ready
+      11:23:03  7/9 ready
+      11:23:23  7/9 ready
+      11:23:44  7/9 ready
+      11:24:04  7/9 ready
+      11:24:24  7/9 ready
+      11:24:45  7/9 ready
+      11:25:05  7/9 ready
+      11:25:26  7/9 ready
+      11:25:46  7/9 ready
+      11:26:06  7/9 ready
+      11:26:27  7/9 ready
+      11:26:47  7/9 ready
+      11:27:07  7/9 ready
+      11:27:28  7/9 ready
+      11:27:48  7/9 ready
+      11:28:08  7/9 ready
+      11:28:29  7/9 ready
+      11:28:49  7/9 ready
+      11:29:10  7/9 ready
+      11:29:30  7/9 ready
+      11:29:50  7/9 ready
+      11:30:11  7/9 ready
+      11:30:31  7/9 ready
+      11:30:51  7/9 ready
+      11:31:12  7/9 ready
+      11:31:32  7/9 ready
+      11:31:52  7/9 ready
+      11:32:13  7/9 ready
+      11:32:33  7/9 ready
+      11:32:53  7/9 ready
+      11:33:14  7/9 ready
+      11:33:34  7/9 ready
+      11:33:55  7/9 ready
+      11:34:15  7/9 ready
+      11:34:35  7/9 ready
+      11:34:56  7/9 ready
+      11:35:16  7/9 ready
+      11:35:36  7/9 ready
+      11:35:57  7/9 ready
+      11:36:17  7/9 ready
+      11:36:38  7/9 ready
+      11:36:58  7/9 ready
+      11:37:18  7/9 ready
+      11:37:39  7/9 ready
+      11:37:59  7/9 ready
+      11:38:19  7/9 ready
+      11:38:40  7/9 ready
+      11:39:00  7/9 ready
+      11:39:20  7/9 ready
+      11:39:41  7/9 ready
+      11:40:01  7/9 ready
+      NAME                    SYNC STATUS   HEALTH STATUS
+      FAIL: only 7/9 Applications became Synced and Healthy
+      argo-rollouts           Synced        Healthy
+      cloudnative-pg          Synced        Healthy
+      envoy-gateway           Synced        Healthy
+      kube-prometheus-stack   Synced        Healthy
+      kyverno                 Synced        Healthy
+      platform-config         Synced        Healthy
+      policies                Synced        Healthy
+      root                    Synced        Degraded
+      storefront              OutOfSync     Degraded
+      make: *** [Makefile:23: wait] Error 1
+      ##[error]Process completed with exit code 2.
+    files:
+      .github/workflows/e2e-kind.yml: |
+        # The whole platform on a throwaway kind cluster on the GitHub runner, deployed the GitOps way:
+        # Argo CD pulls the commit under test from this repository. Then it proves the guardrails and the
+        # autonomy: the admission gate, a customer smoke test, a broken canary rolled back on its own and
+        # a healthy canary promoted on its own. The cluster is deleted at the end.
+        name: e2e (kind)
+
+        on:
+          pull_request:
+            paths-ignore: ["docs/**", "**.md", "infra/**"]
+          push:
+            branches: [main]
+            paths-ignore: ["docs/**", "**.md", "infra/**"]
+          workflow_dispatch:
+
+        concurrency:
+          group: e2e-${{ github.ref }}
+          cancel-in-progress: true
+
+        permissions:
+          contents: read
+
+        jobs:
+          e2e:
+            runs-on: ubuntu-24.04
+            timeout-minutes: 60
+            env:
+              # Argo CD fetches this commit from GitHub, so a pull request is tested exactly as written.
+              REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+            steps:
+              - uses: actions/checkout@v6
+
+              - name: Load pinned versions
+                run: grep -E '^[A-Z0-9_]+=' versions.env >> "$GITHUB_ENV"
+
+              - name: Is there a release to deploy?
+                id: release
+                run: |
+                  if python3 scripts/set-images.py show dev | grep -q 'sha256:0000000000'; then
+                    echo "ready=false" >> "$GITHUB_OUTPUT"
+                    echo "::notice title=No release yet::dev has placeholder digests. Merge the first release pull request (see README, First release) and this job deploys it."
+                  else
+                    echo "ready=true" >> "$GITHUB_OUTPUT"
+                    python3 scripts/set-images.py show dev
+                  fi
+
+              - if: steps.release.outputs.ready == 'true'
+                uses: azure/setup-helm@v4
+                with:
+                  version: ${{ env.HELM_VERSION }}
+              - if: steps.release.outputs.ready == 'true'
+                uses: azure/setup-kubectl@v4
+                with:
+                  version: ${{ env.KUBECTL_VERSION }}
+              - name: Install kind and the Argo Rollouts kubectl plugin
+                if: steps.release.outputs.ready == 'true'
+                run: |
+                  curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+                  sudo install kind /usr/local/bin/kind && kind version
+                  curl -fsSLo kubectl-argo-rollouts "https://github.com/argoproj/argo-rollouts/releases/download/${ROLLOUTS_VERSION}/kubectl-argo-rollouts-linux-amd64"
+                  sudo install kubectl-argo-rollouts /usr/local/bin/kubectl-argo-rollouts
+
+              - name: Create cluster
+                if: steps.release.outputs.ready == 'true'
+                run: make cluster
+              - name: Bootstrap Argo CD (the only manual step on a real cluster)
+                if: steps.release.outputs.ready == 'true'
+                run: make bootstrap ENV=dev REVISION="$REVISION"
+              - name: Wait for platform, policies and storefront to be Synced and Healthy
+                if: steps.release.outputs.ready == 'true'
+                run: make wait
+              - name: Admission gate (signed, digest, limits)
+                if: steps.release.outputs.ready == 'true'
+                run: make gate
+              - name: Smoke test through the gateway
+                if: steps.release.outputs.ready == 'true'
+                run: make smoke
+              - name: Broken canary is rolled back automatically
+                if: steps.release.outputs.ready == 'true'
+                run: make demo-bad REVISION="$REVISION"
+              - name: Healthy canary is promoted automatically
+                if: steps.release.outputs.ready == 'true'
+                run: make demo-good REVISION="$REVISION"
+
+              - name: Diagnose
+                if: failure() && steps.release.outputs.ready == 'true'
+                run: make diagnose
+              - name: Delete cluster
+                if: always() && steps.release.outputs.ready == 'true'
+                run: make down
+      Makefile: "# MUK delivery platform: GitOps, signed releases and self-healing canaries.\n# Every target is a thin wrapper around a script in scripts/ or tests/e2e/; CI calls the same targets.\n\nENV ?= dev\nREVISION ?= main\n\n.DEFAULT_GOAL := help\n.PHONY: help validate cluster bootstrap wait gate smoke demo-bad demo-good demo-reset e2e argocd-ui diagnose down\n\nhelp: ## list targets\n\t@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf \"  make %-11s %s\\n\", $$1, $$2 }'\n\nvalidate: ## render every overlay, check schemas, digests and policy tests (no cluster needed)\n\t./scripts/validate.sh\n\ncluster: ## create a local kind cluster (plays the dev cluster)\n\t./scripts/cluster.sh up\n\nbootstrap: ## install Argo CD and hand it the root Application (ENV=dev, REVISION=main)\n\t./scripts/bootstrap.sh $(ENV) $(REVISION)\n\nwait: ## wait until every Argo CD Application is Synced and Healthy\n\t./scripts/wait-healthy.sh\n\ngate: ## prove the admission gate: signed+digest+limits admitted, everything else denied\n\t./tests/e2e/policy-gate.sh\n\nsmoke: ## customer checks through the gateway: browse, stock, order, payment\n\t./tests/e2e/smoke.sh\n\ndemo-bad: ## ship a broken catalog canary and watch it roll back on its own\n\t./tests/e2e/canary.sh bad $(REVISION)\n\ndemo-good: ## ship a healthy catalog canary and watch it promote itself to 100%\n\t./tests/e2e/canary.sh good $(REVISION)\n\ndemo-reset: ## point the storefront back at its environment after a demo\n\t./tests/e2e/canary.sh reset $(REVISION)\n\ne2e: cluster bootstrap wait gate smoke demo-bad demo-good ## everything CI does, in order\n\nargocd-ui: ## open Argo CD on http://localhost:8081 (user admin)\n\t@echo \"password: [removed] -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)\"\n\tkubectl -n argocd port-forward svc/argocd-server 8081:80\n\ndiagnose: ## dump Applications, Rollouts, analysis runs, events and logs\n\t./scripts/diagnose.sh\n\ndown: ## delete the kind cluster\n\t./scripts/cluster.sh down\n"
+      scripts/wait-healthy.sh: |
+        #!/usr/bin/env bash
+        # Waits until Argo CD reports every Application Synced and Healthy (the app-of-apps sync waves
+        # bring the platform up first, then the policies, then the storefront).
+        # shellcheck source=lib.sh
+        source "$(dirname "$0")/lib.sh"
+
+        TIMEOUT="${TIMEOUT:-1500}"
+        EXPECTED=(root cloudnative-pg envoy-gateway kube-prometheus-stack argo-rollouts kyverno
+          platform-config policies storefront)
+
+        log "waiting up to ${TIMEOUT}s for ${#EXPECTED[@]} Applications to be Synced and Healthy"
+        deadline=$((SECONDS + TIMEOUT))
+        while true; do
+          ready=0
+          for app in "${EXPECTED[@]}"; do
+            state="$(kubectl -n argocd get application "$app" \
+              -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null || true)"
+            [[ "$state" == "Synced/Healthy" ]] && ((ready += 1))
+          done
+          if ((ready == ${#EXPECTED[@]})); then
+            kubectl -n argocd get applications
+            pass "all Applications Synced and Healthy"
+            exit 0
+          fi
+          if ((SECONDS > deadline)); then
+            kubectl -n argocd get applications
+            fail "only $ready/${#EXPECTED[@]} Applications became Synced and Healthy"
+          fi
+          printf '%s  %d/%d ready\n' "$(date +%T)" "$ready" "${#EXPECTED[@]}"
+          sleep 20
+        done
+- id: delivery-canary
+  url: https://github.com/mohammedusamakazi/muk-delivery-platform/actions/runs/47645293084/job/146068713165
+  commit: d2f022c536d05619e6056cd3b57dbb60c1738654
+  causes:
+  - real_bug
+  - flaky
+  repaired_by: 4fe8910
+  repaired_files:
+  - scripts/lib.sh
+  - tests/e2e/canary.sh
+  run:
+    job:
+      name: e2e
+      steps:
+      - 'uses: actions/checkout@v6'
+      - grep -E '^[A-Z0-9_]+=' versions.env >> "$GITHUB_ENV"
+      - |
+        if python3 scripts/set-images.py show dev | grep -q 'sha256:0000000000'; then
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          echo "::notice title=No release yet::dev has placeholder digests. Merge the first release pull request (see README, First release) and this job deploys it."
+        else
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          python3 scripts/set-images.py show dev
+        fi
+      - 'uses: azure/setup-helm@v4'
+      - 'uses: azure/setup-kubectl@v4'
+      - |
+        curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+        sudo install kind /usr/local/bin/kind && kind version
+        curl -fsSLo kubectl-argo-rollouts "https://github.com/argoproj/argo-rollouts/releases/download/${ROLLOUTS_VERSION}/kubectl-argo-rollouts-linux-amd64"
+        sudo install kubectl-argo-rollouts /usr/local/bin/kubectl-argo-rollouts
+      - make cluster
+      - make bootstrap ENV=dev REVISION="$REVISION"
+      - make wait
+      - make gate
+      - make smoke
+      - make demo-bad REVISION="$REVISION"
+      - make demo-good REVISION="$REVISION"
+      - make diagnose
+      - make down
+      environment: null
+    attempt: 1
+    recent_flaky_failures: 0
+    log: |-
+      $ make demo-good REVISION="$REVISION"
+      ./tests/e2e/canary.sh good d2f022c536d05619e6056cd3b57dbb60c1738654
+
+      ==> catalog stable revision before: 68c8966cb4 (route: catalog-stable=100 catalog-canary=0 )
+
+      ==> pointing the storefront at gitops/demo/canary-good (revision d2f022c536d05619e6056cd3b57dbb60c1738654)
+
+      ==> waiting for Argo CD to sync and Argo Rollouts to start a canary
+
+      ==> canary 7897f958c6 started
+      11:50:14  phase=Degraded     abort=true  step=0 route: catalog-stable=100 catalog-canary=0
+      FAIL: the healthy canary was aborted
+      Name:            catalog
+      make: *** [Makefile:35: demo-good] Error 1
+      Namespace:       muk
+      Status:          ✖ Degraded
+      Message:         RolloutAborted: Rollout aborted update to revision 2: Step-based analysis phase error/failed: Metric "error-rate" assessed Failed due to failed (1) > failureLimit (0)
+      Strategy:        Canary
+        Step:          0/4
+        SetWeight:     0
+        ActualWeight:  0
+      Images:          ghcr.io/mohammedusamakazi/muk-delivery/catalog@sha256:14c18a9998a33e24f7880708af7a34bb3d8c72e937f71696c9f26277a2706fb0 (canary, stable)
+      Replicas:
+        Desired:       1
+        Current:       2
+        Updated:       1
+        Ready:         2
+        Available:     2
+
+      NAME                                 KIND         STATUS      AGE    INFO
+      ⟳ catalog                            Rollout      ✖ Degraded  4m38s
+      ├──# revision:2
+      │  ├──⧉ catalog-7897f958c6           ReplicaSet   ✔ Healthy   76s    canary,delay:6s
+      │  │  └──□ catalog-7897f958c6-74xs6  Pod          ✔ Running   75s    ready:1/1
+      │  └──α catalog-7897f958c6-2-1       AnalysisRun  ✖ Failed    68s    ✔ 1,✖ 1
+      └──# revision:1
+         └──⧉ catalog-68c8966cb4           ReplicaSet   ✔ Healthy   4m37s  stable
+            └──□ catalog-68c8966cb4-fs49x  Pod          ✔ Running   4m37s  ready:1/1
+      ##[error]Process completed with exit code 2.
+    files:
+      .github/workflows/e2e-kind.yml: |
+        # The whole platform on a throwaway kind cluster on the GitHub runner, deployed the GitOps way:
+        # Argo CD pulls the commit under test from this repository. Then it proves the guardrails and the
+        # autonomy: the admission gate, a customer smoke test, a broken canary rolled back on its own and
+        # a healthy canary promoted on its own. The cluster is deleted at the end.
+        name: e2e (kind)
+
+        on:
+          pull_request:
+            paths-ignore: ["docs/**", "**.md", "infra/**"]
+          push:
+            branches: [main]
+            paths-ignore: ["docs/**", "**.md", "infra/**"]
+          workflow_dispatch:
+
+        concurrency:
+          group: e2e-${{ github.ref }}
+          cancel-in-progress: true
+
+        permissions:
+          contents: read
+
+        jobs:
+          e2e:
+            runs-on: ubuntu-24.04
+            timeout-minutes: 60
+            env:
+              # Argo CD fetches this commit from GitHub, so a pull request is tested exactly as written.
+              REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+            steps:
+              - uses: actions/checkout@v6
+
+              - name: Load pinned versions
+                run: grep -E '^[A-Z0-9_]+=' versions.env >> "$GITHUB_ENV"
+
+              - name: Is there a release to deploy?
+                id: release
+                run: |
+                  if python3 scripts/set-images.py show dev | grep -q 'sha256:0000000000'; then
+                    echo "ready=false" >> "$GITHUB_OUTPUT"
+                    echo "::notice title=No release yet::dev has placeholder digests. Merge the first release pull request (see README, First release) and this job deploys it."
+                  else
+                    echo "ready=true" >> "$GITHUB_OUTPUT"
+                    python3 scripts/set-images.py show dev
+                  fi
+
+              - if: steps.release.outputs.ready == 'true'
+                uses: azure/setup-helm@v4
+                with:
+                  version: ${{ env.HELM_VERSION }}
+              - if: steps.release.outputs.ready == 'true'
+                uses: azure/setup-kubectl@v4
+                with:
+                  version: ${{ env.KUBECTL_VERSION }}
+              - name: Install kind and the Argo Rollouts kubectl plugin
+                if: steps.release.outputs.ready == 'true'
+                run: |
+                  curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+                  sudo install kind /usr/local/bin/kind && kind version
+                  curl -fsSLo kubectl-argo-rollouts "https://github.com/argoproj/argo-rollouts/releases/download/${ROLLOUTS_VERSION}/kubectl-argo-rollouts-linux-amd64"
+                  sudo install kubectl-argo-rollouts /usr/local/bin/kubectl-argo-rollouts
+
+              - name: Create cluster
+                if: steps.release.outputs.ready == 'true'
+                run: make cluster
+              - name: Bootstrap Argo CD (the only manual step on a real cluster)
+                if: steps.release.outputs.ready == 'true'
+                run: make bootstrap ENV=dev REVISION="$REVISION"
+              - name: Wait for platform, policies and storefront to be Synced and Healthy
+                if: steps.release.outputs.ready == 'true'
+                run: make wait
+              - name: Admission gate (signed, digest, limits)
+                if: steps.release.outputs.ready == 'true'
+                run: make gate
+              - name: Smoke test through the gateway
+                if: steps.release.outputs.ready == 'true'
+                run: make smoke
+              - name: Broken canary is rolled back automatically
+                if: steps.release.outputs.ready == 'true'
+                run: make demo-bad REVISION="$REVISION"
+              - name: Healthy canary is promoted automatically
+                if: steps.release.outputs.ready == 'true'
+                run: make demo-good REVISION="$REVISION"
+
+              - name: Diagnose
+                if: failure() && steps.release.outputs.ready == 'true'
+                run: make diagnose
+              - name: Delete cluster
+                if: always() && steps.release.outputs.ready == 'true'
+                run: make down
+      Makefile: "# MUK delivery platform: GitOps, signed releases and self-healing canaries.\n# Every target is a thin wrapper around a script in scripts/ or tests/e2e/; CI calls the same targets.\n\nENV ?= dev\nREVISION ?= main\n\n.DEFAULT_GOAL := help\n.PHONY: help validate cluster bootstrap wait gate smoke demo-bad demo-good demo-reset e2e argocd-ui diagnose down\n\nhelp: ## list targets\n\t@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf \"  make %-11s %s\\n\", $$1, $$2 }'\n\nvalidate: ## render every overlay, check schemas, digests and policy tests (no cluster needed)\n\t./scripts/validate.sh\n\ncluster: ## create a local kind cluster (plays the dev cluster)\n\t./scripts/cluster.sh up\n\nbootstrap: ## install Argo CD and hand it the root Application (ENV=dev, REVISION=main)\n\t./scripts/bootstrap.sh $(ENV) $(REVISION)\n\nwait: ## wait until every Argo CD Application is Synced and Healthy\n\t./scripts/wait-healthy.sh\n\ngate: ## prove the admission gate: signed+digest+limits admitted, everything else denied\n\t./tests/e2e/policy-gate.sh\n\nsmoke: ## customer checks through the gateway: browse, stock, order, payment\n\t./tests/e2e/smoke.sh\n\ndemo-bad: ## ship a broken catalog canary and watch it roll back on its own\n\t./tests/e2e/canary.sh bad $(REVISION)\n\ndemo-good: ## ship a healthy catalog canary and watch it promote itself to 100%\n\t./tests/e2e/canary.sh good $(REVISION)\n\ndemo-reset: ## point the storefront back at its environment after a demo\n\t./tests/e2e/canary.sh reset $(REVISION)\n\ne2e: cluster bootstrap wait gate smoke demo-bad demo-good ## everything CI does, in order\n\nargocd-ui: ## open Argo CD on http://localhost:8081 (user admin)\n\t@echo \"password: [removed] -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)\"\n\tkubectl -n argocd port-forward svc/argocd-server 8081:80\n\ndiagnose: ## dump Applications, Rollouts, analysis runs, events and logs\n\t./scripts/diagnose.sh\n\ndown: ## delete the kind cluster\n\t./scripts/cluster.sh down\n"
+      tests/e2e/canary.sh: |
+        #!/usr/bin/env bash
+        # canary.sh bad|good|reset [revision]
+        # Points the storefront at gitops/demo/canary-<kind> (through Argo CD, like any other change),
+        # then checks what Argo Rollouts did with the new catalog version, with no human in the loop:
+        #   bad:  analysis fails at 20%, the rollout is aborted, 100% of traffic is back on stable
+        #   good: analysis passes at 20% and 50%, the new version becomes stable at 100%
+        # shellcheck source=../../scripts/lib.sh
+        source "$(dirname "$0")/../../scripts/lib.sh"
+        trap stop_port_forwards EXIT
+
+        KIND="${1:?usage: canary.sh bad|good|reset [revision]}"
+        REVISION="${2:-main}"
+        if [[ "$KIND" == reset ]]; then
+          pin_root "$REVISION"
+          pass "storefront points at its environment again (revision $REVISION)"
+          exit 0
+        fi
+        [[ "$KIND" == bad || "$KIND" == good ]] || fail "usage: canary.sh bad|good|reset [revision]"
+        TIMEOUT="${TIMEOUT:-900}"
+
+        show() {
+          if command -v kubectl-argo-rollouts >/dev/null; then
+            kubectl argo rollouts -n "$NS" get rollout catalog --no-color | head -40
+          else
+            kubectl -n "$NS" get rollout catalog -o wide
+          fi
