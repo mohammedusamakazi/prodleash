@@ -74,6 +74,10 @@ of its planner or executor. Without this, hostile code that gets past both check
 
 ProdLeash runs OpenTofu. Code that only works with HashiCorp's Terraform does not work here.
 
+## Known flaws in what it ships
+OpenTofu and the AWS provider contain libraries with published flaws that no release of theirs had fixed when this version
+was made. They are [listed with an end date](../deploy/sandbox/trivyignore.yaml); CI fails on any other serious one.
+
 ## How it is tested
 CI uses the real OpenTofu, AWS provider, sandbox and chart. **The cloud is a stand-in**
 ([moto](https://github.com/getmoto/moto)): it has never been tried with a real AWS account, so start with an account where

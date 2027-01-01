@@ -115,7 +115,8 @@ def _connections(database: dict[str, Any]) -> int | None:
             StartTime=now - timedelta(minutes=15), EndTime=now, Period=900,
         )["Datapoints"]  # fmt: skip
         return int(max(p["Maximum"] for p in points)) if points else None
-    except Exception:  # a missing figure must not stop the plan; it is shown as not measured
+    except Exception as error:  # a missing figure must not stop the plan; it is shown as not measured
+        print(f"connections not measured: {type(error).__name__}", flush=True)
         return None
 
 

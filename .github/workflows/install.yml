@@ -156,6 +156,8 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
+        env:
+          TRIVY_IGNOREFILE: deploy/sandbox/trivyignore.yaml
       - name: Diagnostics on failure
         if: failure()
         run: |

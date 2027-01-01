@@ -23,6 +23,7 @@ READS = [
     "s3:ListBucket",
     "sts:Get*",
     "cloudwatch:GetMetricStatistics",
+    "monitoring:GetMetricStatistics",  # what moto calls the same permission; AWS does not know this name
 ]
 
 

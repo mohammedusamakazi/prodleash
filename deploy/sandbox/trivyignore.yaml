@@ -1,0 +1,43 @@
+# Known flaws inside OpenTofu 1.13.14 and the AWS provider 6.75.0. On 2027-01-02 both were the newest releases, so
+# there was nothing to update to. Most let a hostile server or file slow the program down or stop it. The list ends by
+# itself, and then the scan fails until somebody looks again. Anything that is not listed fails at once.
+vulnerabilities:
+- id: CVE-2026-116587
+  paths: [usr/local/bin/tofu]
+  expired_at: 2027-02-15
+- id: CVE-2026-116591
+  paths: [usr/local/bin/tofu]
+  expired_at: 2027-02-15
+- id: CVE-2026-56864
+  paths: [usr/local/bin/tofu]
+  expired_at: 2027-02-15
+- id: CVE-2026-56865
+  paths: [usr/local/bin/tofu]
+  expired_at: 2027-02-15
+- id: CVE-2026-78661
+  paths: [usr/local/bin/tofu]
+  expired_at: 2027-02-15
+- id: CVE-2026-78669
+  paths: [usr/local/bin/tofu]
+  expired_at: 2027-02-15
+- id: CVE-2026-97044
+  paths: [usr/local/bin/tofu]
+  expired_at: 2027-02-15
+- id: CVE-2026-84445
+  paths: [usr/local/bin/tofu]
+  expired_at: 2027-02-15
+- id: CVE-2026-97044
+  paths: [providers/registry.opentofu.org/hashicorp/aws/6.75.0/linux_amd64/terraform-provider-aws]
+  expired_at: 2027-02-15
+- id: CVE-2026-97048
+  paths: [providers/registry.opentofu.org/hashicorp/aws/6.75.0/linux_amd64/terraform-provider-aws]
+  expired_at: 2027-02-15
+- id: CVE-2026-97049
+  paths: [providers/registry.opentofu.org/hashicorp/aws/6.75.0/linux_amd64/terraform-provider-aws]
+  expired_at: 2027-02-15
+- id: CVE-2026-97050
+  paths: [providers/registry.opentofu.org/hashicorp/aws/6.75.0/linux_amd64/terraform-provider-aws]
+  expired_at: 2027-02-15
+- id: CVE-2026-97053
+  paths: [providers/registry.opentofu.org/hashicorp/aws/6.75.0/linux_amd64/terraform-provider-aws]
+  expired_at: 2027-02-15
