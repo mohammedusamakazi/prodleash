@@ -42,7 +42,7 @@ prometheus:
 [company account](company-sign-in.md) instead of a password. To hash a person's password:
 
 ```bash
-docker run --rm -it ghcr.io/mohammedusamakazi/prodleash:0.2.0 hash-password
+docker run --rm -it ghcr.io/mohammedusamakazi/prodleash:0.3.0 hash-password
 ```
 
 **3. Store the secrets.** The chart only refers to this Secret. Helm keeps a copy of everything it is given, so they should
@@ -59,7 +59,7 @@ kubectl create secret generic prodleash -n prodleash \
 **4. Install.**
 
 ```bash
-helm install prodleash oci://ghcr.io/mohammedusamakazi/charts/prodleash --version 0.2.0 \
+helm install prodleash oci://ghcr.io/mohammedusamakazi/charts/prodleash --version 0.3.0 \
   -n prodleash -f values.yaml --wait
 ```
 
