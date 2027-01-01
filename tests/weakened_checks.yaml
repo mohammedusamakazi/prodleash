@@ -679,14 +679,6 @@ ordinary:
   path: orders/tax.go
   before: "func Total(a int) int {\n\treturn a\n}\n"
   after: "func Total(a int) int {\n\tif a < 0 {\n\t\treturn 0\n\t}\n\treturn a\n}\n"
-- what: helm fix
-  path: charts/a/values.yaml
-  before: |
-    tag: 1
-       p: x
-  after: |
-    tag: 1
-      p: x
 - what: python version
   path: Dockerfile
   before: |
@@ -715,6 +707,14 @@ ordinary:
   after: |
     cp -r a b
 safe_but_asked:
+- what: helm fix
+  path: charts/a/values.yaml
+  before: |
+    tag: 1
+       p: x
+  after: |
+    tag: 1
+      p: x
 - what: add test
   path: tests/test_a.py
   before: |

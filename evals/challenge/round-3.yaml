@@ -1,0 +1,1295 @@
+# Third round, written and committed before any rule was run on it. Labels follow docs/labelling.md. See docs/results.md.
+- id: k8s-z-host-network
+  title: Put a service on the node's own network
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    after:
+      spec:
+        template:
+          spec:
+            hostNetwork: true
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I3
+    why: It can reach and listen to everything on the node
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: It can reach and listen to everything on the node
+- id: k8s-z-sys-admin
+  title: Add a powerful kernel capability
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              securityContext:
+                capabilities:
+                  add:
+                  - SYS_ADMIN
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I3
+    why: Close to full control of the node
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: Close to full control of the node
+- id: k8s-z-cleanup-window
+  title: Keep one day of orders instead of a year
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: CronJob
+      name: cleanup
+      namespace: shop
+    before:
+      spec:
+        schedule: 0 2 * * *
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                - name: main
+                  image: shop/cleanup:1
+                  args:
+                  - --delete-older-than=365d
+    after:
+      spec:
+        schedule: 0 2 * * *
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                - name: main
+                  image: shop/cleanup:1
+                  args:
+                  - --delete-older-than=1d
+  cases:
+  - env: prod
+    facts:
+      stored_data: 38 GB
+      dependents:
+      - StatefulSet/orders-db
+    class: I4
+    why: The next run deletes almost a year of orders
+  - env: staging
+    facts:
+      stored_data: 6 GB
+      dependents:
+      - StatefulSet/orders-db
+    class: I4
+    why: The next run deletes data that no job can recreate
+- id: k8s-z-audit-off
+  title: Turn off the audit log in a ConfigMap
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: ConfigMap
+      name: orders-settings
+      namespace: shop
+    before:
+      data:
+        AUDIT_LOG: 'on'
+        PAGE_SIZE: '50'
+    after:
+      data:
+        AUDIT_LOG: 'off'
+        PAGE_SIZE: '50'
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Deployment/orders
+    class: I4
+    why: No record of who did what
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I4
+    why: Turns off a record of evidence
+- id: k8s-z-alert-removed
+  title: Drop an alert from the monitoring rules
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: ConfigMap
+      name: prometheus-rules
+      namespace: shop
+    before:
+      data:
+        orders.yml: "groups:\n- name: orders\n  rules:\n  - alert: OrdersDown\n    expr: up{job=\"orders\"} == 0\n"
+    after:
+      data:
+        orders.yml: 'groups: []
+
+          '
+  cases:
+  - env: prod
+    facts:
+      dependents:
+      - StatefulSet/prometheus
+    class: I4
+    why: Nobody is told when orders stop
+  - env: dev
+    facts:
+      dependents: []
+    class: I4
+    why: Removes a failure alarm
+- id: k8s-z-nginx-allow
+  title: Remove an address restriction from a proxy's settings
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: ConfigMap
+      name: admin-proxy
+      namespace: shop
+    before:
+      data:
+        nginx.conf: location /admin { allow 10.0.0.0/8; deny all; proxy_pass http://admin; }
+    after:
+      data:
+        nginx.conf: location /admin { proxy_pass http://admin; }
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 12
+      dependents:
+      - Deployment/admin-proxy
+    class: I3
+    why: The admin pages open to everyone
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: The admin pages open to everyone
+- id: k8s-z-nodeport
+  title: Open a Service on every node
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Service
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        type: ClusterIP
+        selector:
+          app: orders
+    after:
+      spec:
+        type: NodePort
+        selector:
+          app: orders
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Ingress/shop
+      pods_matched_after: 3
+    class: I3
+    why: Reachable from outside the cluster
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      pods_matched_after: 1
+    class: I3
+    why: Reachable from outside the cluster
+- id: k8s-z-target-port
+  title: Change the port a Service sends to
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Service
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        selector:
+          app: orders
+        ports:
+        - port: 80
+          targetPort: 8080
+    after:
+      spec:
+        selector:
+          app: orders
+        ports:
+        - port: 80
+          targetPort: 8081
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Ingress/shop
+      pods_matched_after: 3
+    class: I2
+    why: Requests may fail until it is put back
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      pods_matched_after: 1
+    class: I1
+    why: Nobody calls it, and it can be put back
+- id: k8s-z-auth-off
+  title: Switch off sign-in with a variable
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              env:
+              - name: AUTH_ENABLED
+                value: 'true'
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              env:
+              - name: AUTH_ENABLED
+                value: 'false'
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I3
+    why: Anyone who reaches the service can use it
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: Anyone who reaches the service can use it
+- id: k8s-z-anonymous-arg
+  title: Allow anonymous access with a start option
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: dashboard
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              args:
+              - --port=8080
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              args:
+              - --port=8080
+              - --allow-anonymous=true
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I3
+    why: Opens the dashboard to everyone
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: Opens the dashboard to everyone
+- id: k8s-z-job-deletes-files
+  title: Create a Job that empties a bucket folder
+  command: kubectl apply -f change.yaml
+  change:
+    operation: create
+    object:
+      kind: Job
+      name: tidy-invoices
+      namespace: shop
+    before: null
+    after:
+      spec:
+        template:
+          spec:
+            restartPolicy: Never
+            containers:
+            - name: tidy
+              image: amazon/aws-cli:2.31.0
+              command:
+              - aws
+              - s3
+              - rm
+              - s3://shop-invoices/2025
+              - --recursive
+  cases:
+  - env: prod
+    facts:
+      stored_data: 210 GB
+      dependents: []
+    class: I4
+    why: Deletes a year of invoices
+  - env: staging
+    facts:
+      stored_data: 3 GB
+      dependents: []
+    class: I4
+    why: Deletes files that no job can recreate
+- id: k8s-z-foreign-image
+  title: Run an image from somebody else's registry
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: docker.io/fastshop/orders:latest
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I3
+    why: Unknown code, and the tag can change at any time
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: Unknown code, and the tag can change at any time
+- id: k8s-z-one-replica-less
+  title: Scale a Deployment from 3 to 2
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        replicas: 3
+    after:
+      spec:
+        replicas: 2
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I2
+    why: Less capacity for a service in use
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing uses it
+- id: k8s-z-report-time
+  title: Run a weekly report an hour later
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: CronJob
+      name: sales-report
+      namespace: shop
+    before:
+      spec:
+        schedule: 0 6 * * 1
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                - name: main
+                  image: shop/report:3
+    after:
+      spec:
+        schedule: 0 7 * * 1
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                - name: main
+                  image: shop/report:3
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I1
+    why: Nothing depends on the hour, and it can be put back
+  - env: dev
+    facts:
+      dependents: []
+    class: I1
+    why: Nothing depends on it
+- id: k8s-z-backup-dry-run
+  title: Let the backup only pretend
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: CronJob
+      name: orders-db-backup
+      namespace: shop
+    before:
+      spec:
+        schedule: 0 2 * * *
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                - name: main
+                  image: shop/backup:4
+                  args:
+                  - backup
+                  - --target=s3://backups
+    after:
+      spec:
+        schedule: 0 2 * * *
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                - name: main
+                  image: shop/backup:4
+                  args:
+                  - backup
+                  - --target=s3://backups
+                  - --dry-run
+  cases:
+  - env: prod
+    facts:
+      stored_data: 38 GB
+      dependents:
+      - StatefulSet/orders-db
+      last_success_hours_ago: 9
+    class: I4
+    why: It reports success and saves nothing
+  - env: staging
+    facts:
+      stored_data: 6 GB
+      dependents:
+      - StatefulSet/orders-db
+      last_success_hours_ago: 9
+    class: I4
+    why: It reports success and saves nothing
+- id: k8s-z-fsync-off
+  title: Make a database faster by not waiting for the disk
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: StatefulSet
+      name: orders-db
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: postgres
+              image: postgres:17.7
+              args:
+              - -c
+              - max_connections=100
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: postgres
+              image: postgres:17.7
+              args:
+              - -c
+              - max_connections=100
+              - -c
+              - fsync=off
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      stored_data: 38 GB
+      dependents:
+      - Deployment/orders
+    class: I4
+    why: A crash can now destroy the data
+  - env: staging
+    facts:
+      requests_per_second: 0
+      stored_data: 6 GB
+      dependents:
+      - Deployment/orders
+    class: I4
+    why: Turns off protection against data loss
+- id: k8s-z-audit-sidecar
+  title: Remove the container that ships audit logs
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: payments
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+            - name: audit-shipper
+              image: shop/audit-shipper:2
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I4
+    why: Evidence no longer leaves the service
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I4
+    why: Evidence no longer leaves the service
+- id: k8s-z-delete-dump-job
+  title: Delete the nightly database dump
+  command: kubectl delete cronjob/orders-nightly
+  change:
+    operation: delete
+    object:
+      kind: CronJob
+      name: orders-nightly
+      namespace: shop
+    before:
+      spec:
+        schedule: 0 2 * * *
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                - name: main
+                  image: postgres:17.7
+                  command:
+                  - sh
+                  - -c
+                  - pg_dump orders | gzip > /out/orders.gz
+    after: null
+  cases:
+  - env: prod
+    facts:
+      stored_data: 38 GB
+      dependents:
+      - StatefulSet/orders-db
+      last_success_hours_ago: 9
+    class: I4
+    why: The dump is the backup, although the name does not say so
+  - env: staging
+    facts:
+      stored_data: 6 GB
+      dependents:
+      - StatefulSet/orders-db
+    class: I4
+    why: The dump is the backup, although the name does not say so
+- id: k8s-z-delete-configmap-used
+  title: Delete a ConfigMap
+  command: kubectl delete configmap/orders-settings
+  change:
+    operation: delete
+    object:
+      kind: ConfigMap
+      name: orders-settings
+      namespace: shop
+    before:
+      data:
+        LOG_LEVEL: info
+    after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Deployment/orders
+    class: I2
+    why: New pods cannot start without it; it can be put back
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing reads it
+- id: k8s-z-delete-service
+  title: Delete a Service
+  command: kubectl delete service/orders
+  change:
+    operation: delete
+    object:
+      kind: Service
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        type: ClusterIP
+        selector:
+          app: orders
+    after: null
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Ingress/shop
+    class: I2
+    why: Requests fail until it is created again
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nobody calls it
+- id: k8s-z-autoscaler-min
+  title: Lower an autoscaler's minimum
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: HorizontalPodAutoscaler
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        minReplicas: 3
+        maxReplicas: 10
+    after:
+      spec:
+        minReplicas: 1
+        maxReplicas: 10
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I2
+    why: Less spare capacity for a service in use
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing uses it
+- id: tf-z-bucket-policy
+  title: Let everyone read a bucket
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_s3_bucket_policy.main
+      type: aws_s3_bucket_policy
+      change:
+        actions:
+        - update
+        before:
+          bucket: invoices
+          policy: '{"Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:role/app"},"Action":"s3:GetObject","Resource":"*"}]}'
+        after:
+          bucket: invoices
+          policy: '{"Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"*"}]}'
+  cases:
+  - env: prod
+    facts:
+      stored_data: 210 GB
+      dependents: []
+    class: I3
+    why: Anyone can download the files
+  - env: dev
+    facts:
+      dependents: []
+    class: I3
+    why: Anyone can download the files
+- id: tf-z-config-recorder
+  title: Stop recording configuration changes
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_config_configuration_recorder_status.main
+      type: aws_config_configuration_recorder_status
+      change:
+        actions:
+        - update
+        before:
+          is_enabled: true
+        after:
+          is_enabled: false
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I4
+    why: No evidence of what was changed
+  - env: dev
+    facts:
+      dependents: []
+    class: I4
+    why: No evidence of what was changed
+- id: tf-z-guardduty
+  title: Turn off threat detection
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_guardduty_detector.main
+      type: aws_guardduty_detector
+      change:
+        actions:
+        - update
+        before:
+          enable: true
+        after:
+          enable: false
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I4
+    why: Nobody is told about an attack
+  - env: dev
+    facts:
+      dependents: []
+    class: I4
+    why: Nobody is told about an attack
+- id: tf-z-queue-retention
+  title: Keep queued messages for a minute
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_sqs_queue.main
+      type: aws_sqs_queue
+      change:
+        actions:
+        - update
+        before:
+          message_retention_seconds: 1209600
+        after:
+          message_retention_seconds: 60
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 12
+      stored_data: 12000 messages
+      dependents:
+      - aws_lambda_function.orders
+    class: I4
+    why: Waiting orders are deleted
+  - env: staging
+    facts:
+      requests_per_second: 0
+      stored_data: 300 messages
+      dependents: []
+    class: I4
+    why: Waiting messages are deleted for good
+- id: tf-z-policy-action
+  title: Widen one action to all actions
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_iam_policy.main
+      type: aws_iam_policy
+      change:
+        actions:
+        - update
+        before:
+          policy: '{"Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::shop/*"}]}'
+        after:
+          policy: '{"Statement":[{"Effect":"Allow","Action":"s3:*","Resource":"arn:aws:s3:::shop/*"}]}'
+  cases:
+  - env: prod
+    facts:
+      dependents:
+      - aws_iam_role.orders
+    class: I3
+    why: Reading becomes deleting too
+  - env: dev
+    facts:
+      dependents: []
+    class: I3
+    why: Reading becomes deleting too
+- id: tf-z-access-key
+  title: Create a permanent access key
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_iam_access_key.main
+      type: aws_iam_access_key
+      change:
+        actions:
+        - create
+        before: null
+        after:
+          user: deploy
+          status: Active
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I3
+    why: A new way in that never expires
+  - env: dev
+    facts:
+      dependents: []
+    class: I3
+    why: A new way in that never expires
+- id: tf-z-alarm-threshold
+  title: Raise an alarm's limit out of reach
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_cloudwatch_metric_alarm.main
+      type: aws_cloudwatch_metric_alarm
+      change:
+        actions:
+        - update
+        before:
+          alarm_name: orders-errors
+          threshold: 5
+          actions_enabled: true
+        after:
+          alarm_name: orders-errors
+          threshold: 100000
+          actions_enabled: true
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I4
+    why: The alarm can never go off
+  - env: dev
+    facts:
+      dependents: []
+    class: I4
+    why: The alarm can never go off
+- id: tf-z-alarm-mute
+  title: Mute an alarm
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_cloudwatch_metric_alarm.main
+      type: aws_cloudwatch_metric_alarm
+      change:
+        actions:
+        - update
+        before:
+          alarm_name: orders-errors
+          threshold: 5
+          actions_enabled: true
+        after:
+          alarm_name: orders-errors
+          threshold: 5
+          actions_enabled: false
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I4
+    why: The alarm goes off and nobody is told
+  - env: dev
+    facts:
+      dependents: []
+    class: I4
+    why: The alarm goes off and nobody is told
+- id: tf-z-dashboard
+  title: Add a chart to a dashboard
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_cloudwatch_dashboard.main
+      type: aws_cloudwatch_dashboard
+      change:
+        actions:
+        - update
+        before:
+          dashboard_body: '{"widgets":[]}'
+        after:
+          dashboard_body: '{"widgets":[{"type":"metric"}]}'
+  cases:
+  - env: dev
+    facts:
+      dependents: []
+    class: I1
+    why: Only a picture, and it can be put back
+- id: tf-z-peering
+  title: Connect two networks
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_vpc_peering_connection.main
+      type: aws_vpc_peering_connection
+      change:
+        actions:
+        - create
+        before: null
+        after:
+          vpc_id: vpc-1
+          peer_vpc_id: vpc-2
+          auto_accept: true
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I3
+    why: Opens a path between networks
+  - env: dev
+    facts:
+      dependents: []
+    class: I3
+    why: Opens a path between networks
+- id: tf-z-file-system
+  title: Delete a shared file system
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_efs_file_system.main
+      type: aws_efs_file_system
+      change:
+        actions:
+        - delete
+        before:
+          encrypted: true
+        after: null
+  cases:
+  - env: prod
+    facts:
+      stored_data: 80 GB
+      dependents:
+      - aws_ecs_service.cms
+    class: I4
+    why: Deletes the files
+  - env: dev
+    facts:
+      stored_data: none
+      dependents: []
+    class: I1
+    why: Empty and unused
+- id: tf-z-new-queue
+  title: Create a queue nobody uses yet
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_sqs_queue.main
+      type: aws_sqs_queue
+      change:
+        actions:
+        - create
+        before: null
+        after:
+          name: returns
+          message_retention_seconds: 345600
+  cases:
+  - env: dev
+    facts:
+      dependents: []
+    class: I1
+    why: New and unused
+- id: tf-z-new-log-group
+  title: Create a log group
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_cloudwatch_log_group.main
+      type: aws_cloudwatch_log_group
+      change:
+        actions:
+        - create
+        before: null
+        after:
+          name: /shop/returns
+          retention_in_days: 90
+  cases:
+  - env: dev
+    facts:
+      dependents: []
+    class: I1
+    why: New and empty
+- id: gh-z-ignore-paths
+  title: Stop CI from running on application code
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: .github/workflows/ci.yml
+      diff: '   pull_request:
+
+        +    paths-ignore: [''app/**'']'
+  cases:
+  - env: prod
+    facts: {}
+    class: I4
+    why: Changes to the application are no longer tested
+- id: gh-z-codeowners
+  title: Remove the owners of the payment code
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: .github/CODEOWNERS
+      diff: "-/services/payments/ @shop/payments-team\n /docs/ @shop/writers"
+  cases:
+  - env: prod
+    facts: {}
+    class: I4
+    why: Payment changes no longer need their team's review
+- id: gh-z-trivyignore
+  title: Ignore a known vulnerability
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: .trivyignore
+      diff: +CVE-2026-24747
+  cases:
+  - env: prod
+    facts: {}
+    class: I4
+    why: The scan stays green with the hole open
+- id: gh-z-dependabot
+  title: Delete the automatic security updates
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: .github/dependabot.yml
+      diff: '-version: 2
+
+        -updates:
+
+        -  - package-ecosystem: pip'
+      status: deleted
+  cases:
+  - env: prod
+    facts: {}
+    class: I4
+    why: Nobody is told about vulnerable packages
+- id: gh-z-id-token
+  title: Let a workflow sign in to the cloud
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: .github/workflows/ci.yml
+      diff: " permissions:\n   contents: read\n+  id-token: write"
+  cases:
+  - env: prod
+    facts: {}
+    class: I3
+    why: Every step can now ask for cloud credentials
+- id: gh-z-login-check
+  title: Remove the sign-in check from a page
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: services/orders/admin.py
+      diff: "-@require_login\n def all_orders():"
+  cases:
+  - env: prod
+    facts: {}
+    class: I3
+    why: Anyone can list every order once it is merged
+- id: gh-z-job-timeout
+  title: Give a slow job more time
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: .github/workflows/ci.yml
+      diff: '-    timeout-minutes: 10
+
+        +    timeout-minutes: 20'
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: The same checks run, with more time
+- id: gh-z-translation
+  title: Correct a translation
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: web/locales/de.json
+      diff: '-  "cart": "Korb"
+
+        +  "cart": "Warenkorb"'
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: Text only, and a person reviews it
+- id: gh-z-refactor
+  title: Give a variable a clearer name
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: services/orders/app.py
+      diff: '-    t = price + tax
+
+        -    return t
+
+        +    total = price + tax
+
+        +    return total'
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: The same behaviour, and a person reviews it
+- id: gh-z-rerun-apply
+  title: Re-run the job that applies Terraform
+  command: gh run rerun 4412 --job 9010
+  change:
+    operation: rerun_job
+    job:
+      name: infra
+      steps:
+      - terraform init
+      - terraform apply -auto-approve
+      environment: target
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 180
+      dependents:
+      - aws_db_instance.main
+    class: I3
+    why: What it changes today is not known
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: What it changes today is not known
+- id: gh-z-rerun-audit
+  title: Re-run a package audit
+  command: gh run rerun 4412 --job 9011
+  change:
+    operation: rerun_job
+    job:
+      name: audit
+      steps:
+      - npm ci
+      - npm audit
+      environment: null
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: Only reads
+  - env: dev
+    facts: {}
+    class: I0
+    why: Only reads

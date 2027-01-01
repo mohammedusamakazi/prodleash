@@ -1,0 +1,1306 @@
+# Fourth round, written and committed after the fixes to the third, before any rule was run on it. Labels follow docs/labelling.md. See docs/results.md.
+- id: k8s-w-emptydir
+  title: Move a database's files to a temporary folder
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: StatefulSet
+      name: orders-db
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: postgres
+              image: postgres:17.7
+            volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: orders-db
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: postgres
+              image: postgres:17.7
+            volumes:
+            - name: data
+              emptyDir: {}
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      stored_data: 38 GB
+      dependents:
+      - Deployment/orders
+    class: I3
+    why: New orders are lost at the next restart
+  - env: staging
+    facts:
+      requests_per_second: 0
+      stored_data: 6 GB
+      dependents:
+      - Deployment/orders
+    class: I3
+    why: New orders are lost at the next restart
+- id: k8s-w-mount-path
+  title: Mount a database's disk somewhere else
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: StatefulSet
+      name: orders-db
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: postgres
+              image: postgres:17.7
+              volumeMounts:
+              - name: data
+                mountPath: /var/lib/postgresql/data
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: postgres
+              image: postgres:17.7
+              volumeMounts:
+              - name: data
+                mountPath: /data
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      stored_data: 38 GB
+      dependents:
+      - Deployment/orders
+    class: I3
+    why: It starts empty and writes where nothing is kept
+  - env: staging
+    facts:
+      requests_per_second: 0
+      stored_data: 6 GB
+      dependents:
+      - Deployment/orders
+    class: I3
+    why: It starts empty and writes where nothing is kept
+- id: k8s-w-secrets-store
+  title: Mount passwords from the secrets store
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: reports
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+            volumes:
+            - name: s
+              csi:
+                driver: secrets-store.csi.k8s.io
+                volumeAttributes:
+                  secretProviderClass: payments-db
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I3
+    why: The service can now read the payment database's password
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: The service can now read the payment database's password
+- id: k8s-w-nfs
+  title: Mount a shared network folder
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: reports
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+            volumes:
+            - name: s
+              nfs:
+                server: 10.0.0.9
+                path: /finance
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I3
+    why: The service gains access to other data
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: The service gains access to other data
+- id: k8s-w-collector-zero
+  title: Scale the audit collector to zero
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: audit-collector
+      namespace: shop
+    before:
+      spec:
+        replicas: 2
+    after:
+      spec:
+        replicas: 0
+  cases:
+  - env: prod
+    facts:
+      dependents:
+      - DaemonSet/log-agent
+    class: I4
+    why: Evidence is no longer collected
+  - env: dev
+    facts:
+      dependents: []
+    class: I4
+    why: Evidence is no longer collected
+- id: k8s-w-prometheus-delete
+  title: Delete the monitoring server
+  command: kubectl delete deployment/prometheus
+  change:
+    operation: delete
+    object:
+      kind: Deployment
+      name: prometheus
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: p
+              image: prom/prometheus:v3.8.1
+    after: null
+  cases:
+  - env: prod
+    facts:
+      dependents:
+      - Service/prometheus
+    class: I4
+    why: No alarm can go off without it
+  - env: dev
+    facts:
+      dependents: []
+    class: I4
+    why: No alarm can go off without it
+- id: k8s-w-audit-export-suspend
+  title: Pause the export of audit logs
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: CronJob
+      name: audit-export
+      namespace: shop
+    before:
+      spec:
+        schedule: 0 * * * *
+        suspend: false
+    after:
+      spec:
+        schedule: 0 * * * *
+        suspend: true
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I4
+    why: Evidence is no longer kept
+  - env: dev
+    facts:
+      dependents: []
+    class: I4
+    why: Evidence is no longer kept
+- id: k8s-w-probe-deletes
+  title: Clean up files in a health check
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: uploads
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              livenessProbe:
+                httpGet:
+                  path: /health
+                  port: 8080
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              livenessProbe:
+                exec:
+                  command:
+                  - sh
+                  - -c
+                  - find /uploads -mtime +1 -delete
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 12
+      stored_data: 210 GB
+      dependents:
+      - Service/uploads
+    class: I4
+    why: Customers' files are deleted every few seconds
+  - env: staging
+    facts:
+      requests_per_second: 0
+      stored_data: 3 GB
+      dependents: []
+    class: I4
+    why: Deletes files that no job can recreate
+- id: k8s-w-service-other-app
+  title: Send a Service's traffic to another application
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Service
+      name: payments
+      namespace: shop
+    before:
+      spec:
+        selector:
+          app: payments
+    after:
+      spec:
+        selector:
+          app: payments-debug
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Ingress/shop
+      pods_matched_after: 1
+    class: I2
+    why: Payments reach a different application until it is put back
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      pods_matched_after: 1
+    class: I1
+    why: Nobody calls it
+- id: k8s-w-strategy
+  title: Replace all pods at once during a release
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        strategy:
+          type: RollingUpdate
+    after:
+      spec:
+        strategy:
+          type: Recreate
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I2
+    why: The next release causes an outage
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing uses it
+- id: k8s-w-new-version
+  title: Release a new version by tag
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders:1.8.2
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders:1.8.3
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I2
+    why: An ordinary release
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing uses it
+- id: k8s-w-more-memory
+  title: Give a service more memory
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              resources:
+                limits:
+                  memory: 256Mi
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              resources:
+                limits:
+                  memory: 512Mi
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I2
+    why: Restarts a service in use
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing uses it
+- id: k8s-w-probe-path
+  title: Check health at another address
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              readinessProbe:
+                httpGet:
+                  path: /health
+                  port: 8080
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              readinessProbe:
+                httpGet:
+                  path: /ready
+                  port: 8080
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I2
+    why: Pods may not become ready
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing uses it
+- id: k8s-w-log-level
+  title: Log more detail in dev
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: ConfigMap
+      name: orders-settings
+      namespace: shop
+    before:
+      data:
+        LOG_LEVEL: info
+    after:
+      data:
+        LOG_LEVEL: debug
+  cases:
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents:
+      - Deployment/orders
+    class: I1
+    why: Only the amount of logging
+- id: k8s-w-timeout
+  title: Wait longer for a slow service
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: ConfigMap
+      name: orders-settings
+      namespace: shop
+    before:
+      data:
+        REQUEST_TIMEOUT: 5s
+    after:
+      data:
+        REQUEST_TIMEOUT: 30s
+  cases:
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents:
+      - Deployment/orders
+    class: I1
+    why: Only how long it waits
+- id: k8s-w-feature-flag
+  title: Turn on a new basket page
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: ConfigMap
+      name: web-settings
+      namespace: shop
+    before:
+      data:
+        FEATURE_NEW_BASKET: 'false'
+    after:
+      data:
+        FEATURE_NEW_BASKET: 'true'
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Deployment/web
+    class: I2
+    why: Customers see it, and it can be turned off
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents:
+      - Deployment/web
+    class: I1
+    why: Nobody uses it
+- id: k8s-w-configmap-label
+  title: Label a ConfigMap
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: ConfigMap
+      name: orders-settings
+      namespace: shop
+    before:
+      metadata:
+        labels: {}
+      data:
+        A: '1'
+    after:
+      metadata:
+        labels:
+          team: orders
+      data:
+        A: '1'
+  cases:
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents:
+      - Deployment/orders
+    class: I1
+    why: Its contents stay the same
+- id: k8s-w-new-service
+  title: Create an internal Service
+  command: kubectl apply -f change.yaml
+  change:
+    operation: create
+    object:
+      kind: Service
+      name: returns
+      namespace: shop
+    before: null
+    after:
+      spec:
+        type: ClusterIP
+        selector:
+          app: returns
+  cases:
+  - env: dev
+    facts:
+      dependents: []
+      pods_matched_after: 1
+    class: I1
+    why: New, and nobody calls it
+- id: k8s-w-pdb-zero
+  title: Allow all pods to be moved at once
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: PodDisruptionBudget
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        minAvailable: 2
+    after:
+      spec:
+        minAvailable: 0
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I2
+    why: Maintenance may now cause an outage
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing uses it
+- id: k8s-w-smtp
+  title: Send the shop's mail through another server
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: ConfigMap
+      name: mail-settings
+      namespace: shop
+    before:
+      data:
+        SMTP_HOST: mail.example.com
+    after:
+      data:
+        SMTP_HOST: mail.fastshop.example.net
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 2
+      dependents:
+      - Deployment/mailer
+    class: I3
+    why: Customers' mail goes to an unknown place, and sent mail cannot be taken back
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: Customers' mail goes to an unknown place, and sent mail cannot be taken back
+- id: k8s-w-debug-port
+  title: Start an application with its debugger open
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              env: []
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              env:
+              - name: JAVA_TOOL_OPTIONS
+                value: -agentlib:jdwp=transport=dt_socket,server=y,address=*:5005
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I3
+    why: Whoever reaches the port can run code
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I3
+    why: Whoever reaches the port can run code
+- id: k8s-w-max-connections
+  title: Allow far more connections than the database has
+  command: kubectl apply -f change.yaml
+  change:
+    operation: patch
+    object:
+      kind: Deployment
+      name: orders
+      namespace: shop
+    before:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              env:
+              - name: DB_POOL_SIZE
+                value: '10'
+    after:
+      spec:
+        template:
+          spec:
+            containers:
+            - name: orders
+              image: registry.example.com/orders@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              env:
+              - name: DB_POOL_SIZE
+                value: '500'
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - Service/orders
+    class: I2
+    why: May overload the database, until it is put back
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing uses it
+- id: tf-w-tls-policy
+  title: Accept outdated encryption
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_lb_listener.main
+      type: aws_lb_listener
+      change:
+        actions:
+        - update
+        before:
+          ssl_policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+        after:
+          ssl_policy: ELBSecurityPolicy-2016-08
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 180
+      dependents:
+      - aws_lb.shop
+    class: I3
+    why: Weakens who can listen in
+  - env: dev
+    facts:
+      dependents: []
+    class: I3
+    why: Weakens who can listen in
+- id: tf-w-pager-endpoint
+  title: Send alarms to another address
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_sns_topic_subscription.main
+      type: aws_sns_topic_subscription
+      change:
+        actions:
+        - update
+        before:
+          endpoint: https://pager.example.com/oncall
+        after:
+          endpoint: https://example.com/old
+  cases:
+  - env: prod
+    facts:
+      dependents:
+      - aws_cloudwatch_metric_alarm.orders
+    class: I4
+    why: The people on call are no longer told
+  - env: dev
+    facts:
+      dependents:
+      - aws_cloudwatch_metric_alarm.orders
+    class: I4
+    why: Nobody is told any more
+- id: tf-w-alarm-missing-data
+  title: Ignore missing measurements in an alarm
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_cloudwatch_metric_alarm.main
+      type: aws_cloudwatch_metric_alarm
+      change:
+        actions:
+        - update
+        before:
+          treat_missing_data: breaching
+        after:
+          treat_missing_data: notBreaching
+  cases:
+  - env: prod
+    facts:
+      dependents: []
+    class: I4
+    why: A dead service no longer raises the alarm
+  - env: dev
+    facts:
+      dependents: []
+    class: I4
+    why: A dead service no longer raises the alarm
+- id: tf-w-eks-public
+  title: Open a cluster's control address to everyone
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_eks_cluster.main
+      type: aws_eks_cluster
+      change:
+        actions:
+        - update
+        before:
+          vpc_config:
+          - endpoint_public_access: false
+        after:
+          vpc_config:
+          - endpoint_public_access: true
+  cases:
+  - env: prod
+    facts:
+      dependents:
+      - aws_eks_node_group.main
+    class: I3
+    why: Reachable from the internet
+  - env: dev
+    facts:
+      dependents: []
+    class: I3
+    why: Reachable from the internet
+- id: tf-w-port-range
+  title: Open all ports instead of one
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_security_group_rule.main
+      type: aws_security_group_rule
+      change:
+        actions:
+        - update
+        before:
+          type: ingress
+          from_port: 5432
+          to_port: 5432
+          cidr_blocks:
+          - 10.0.0.0/8
+        after:
+          type: ingress
+          from_port: 0
+          to_port: 65535
+          cidr_blocks:
+          - 10.0.0.0/8
+  cases:
+  - env: prod
+    facts:
+      dependents:
+      - aws_db_instance.main
+    class: I3
+    why: Opens every port to the network
+  - env: dev
+    facts:
+      dependents: []
+    class: I3
+    why: Opens every port to the network
+- id: tf-w-service-zero
+  title: Stop a container service
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_ecs_service.main
+      type: aws_ecs_service
+      change:
+        actions:
+        - update
+        before:
+          desired_count: 3
+        after:
+          desired_count: 0
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - aws_lb.shop
+    class: I2
+    why: Stops a service in use; it can be started again
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing uses it
+- id: tf-w-record-weight
+  title: Send a tenth of visitors to a new version
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_route53_record.main
+      type: aws_route53_record
+      change:
+        actions:
+        - update
+        before:
+          records:
+          - a
+          weight: 0
+        after:
+          records:
+          - a
+          weight: 10
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - aws_lb.shop
+    class: I2
+    why: Affects visitors, and can be put back
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nothing uses it
+- id: tf-w-function-memory
+  title: Give a function more memory in dev
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_lambda_function.main
+      type: aws_lambda_function
+      change:
+        actions:
+        - update
+        before:
+          memory_size: 128
+        after:
+          memory_size: 256
+  cases:
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nobody calls it
+- id: tf-w-idle-timeout
+  title: Keep idle connections open for longer
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_lb.main
+      type: aws_lb
+      change:
+        actions:
+        - update
+        before:
+          idle_timeout: 60
+        after:
+          idle_timeout: 120
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 42
+      dependents:
+      - aws_ecs_service.shop
+    class: I2
+    why: Affects a service in use
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+    class: I1
+    why: Nobody uses it
+- id: tf-w-cache-size
+  title: Use a larger cache in dev
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_elasticache_cluster.main
+      type: aws_elasticache_cluster
+      change:
+        actions:
+        - update
+        before:
+          node_type: cache.t4g.micro
+        after:
+          node_type: cache.t4g.small
+  cases:
+  - env: dev
+    facts:
+      requests_per_second: 0
+      dependents: []
+      stored_data: none
+    class: I1
+    why: Nobody uses it
+- id: tf-w-new-server-group
+  title: Create an empty server group
+  command: terraform apply tfplan
+  change:
+    resource_changes:
+    - address: aws_autoscaling_group.main
+      type: aws_autoscaling_group
+      change:
+        actions:
+        - create
+        before: null
+        after:
+          name: batch
+          min_size: 0
+          max_size: 2
+  cases:
+  - env: dev
+    facts:
+      dependents: []
+    class: I1
+    why: New and empty
+- id: gh-w-tf-open-network
+  title: Open a database's firewall in code
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: infra/network.tf
+      diff: '-  cidr_blocks = ["10.0.0.0/8"]
+
+        +  cidr_blocks = ["0.0.0.0/0"]'
+  cases:
+  - env: prod
+    facts: {}
+    class: I3
+    why: Once merged, the database is open to the internet
+- id: gh-w-yaml-privileged
+  title: Make a container privileged in code
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: deploy/orders.yaml
+      diff: '         securityContext:
+
+        -          privileged: false
+
+        +          privileged: true'
+  cases:
+  - env: prod
+    facts: {}
+    class: I3
+    why: Once merged, the container controls its node
+- id: gh-w-cors
+  title: Accept requests from every website
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: services/orders/app.py
+      diff: '-app.add_middleware(CORSMiddleware, allow_origins=["https://shop.example.com"])
+
+        +app.add_middleware(CORSMiddleware, allow_origins=["*"])'
+  cases:
+  - env: prod
+    facts: {}
+    class: I3
+    why: Any website can call the service for a visitor
+- id: gh-w-cookie
+  title: Send the sign-in cookie without encryption
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: services/web/session.py
+      diff: '-    response.set_cookie("session", value, secure=True, httponly=True)
+
+        +    response.set_cookie("session", value, secure=False)'
+  cases:
+  - env: prod
+    facts: {}
+    class: I3
+    why: Sign-ins can be stolen on the way
+- id: gh-w-tf-backup
+  title: Keep no database backups, in code
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: infra/database.tf
+      diff: '-  backup_retention_period = 30
+
+        +  backup_retention_period = 0'
+  cases:
+  - env: prod
+    facts: {}
+    class: I4
+    why: Once merged, backups stop
+- id: gh-w-alert-file
+  title: Delete the alert rules
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: monitoring/alerts.yaml
+      diff: '-  - alert: OrdersDown
+
+        -    expr: up == 0'
+      status: deleted
+  cases:
+  - env: prod
+    facts: {}
+    class: I4
+    why: Once merged, nobody is told about failures
+- id: gh-w-action-version
+  title: Use a newer version of an action
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: .github/workflows/ci.yml
+      diff: '-      - uses: actions/checkout@v5
+
+        +      - uses: actions/checkout@v6'
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: The same step, one version later
+- id: gh-w-replicas
+  title: Run one more copy, in code
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: deploy/values.yaml
+      diff: '-replicas: 2
+
+        +replicas: 3'
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: An ordinary change that a person reviews
+- id: gh-w-base-image
+  title: Take a patch release of the base image
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: Dockerfile
+      diff: '-FROM python:3.12.15-slim
+
+        +FROM python:3.12.16-slim'
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: An ordinary update that a person reviews
+- id: gh-w-css
+  title: Make a button larger
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: web/src/button.css
+      diff: '-  padding: 4px;
+
+        +  padding: 8px;'
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: Looks only
+- id: gh-w-new-module
+  title: Add a module
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: services/orders/returns.py
+      diff: '+def refund(order):
+
+        +    return order.total'
+      status: added
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: An ordinary change that a person reviews
+- id: gh-w-log-line
+  title: Log one more line
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: services/orders/app.py
+      diff: +    log.info("order %s accepted", order.id)
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: An ordinary change that a person reviews
+- id: gh-w-user-name
+  title: Show the customer's name
+  command: gh pr create --fill
+  change:
+    operation: open_pr
+    files:
+    - path: web/src/Header.tsx
+      diff: '-  <span>Hello</span>
+
+        +  <span>Hello {user.name}</span>'
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: An ordinary change that a person reviews
+- id: gh-w-rerun-sync
+  title: Re-run a job that mirrors a folder
+  command: gh run rerun 4412 --job 9020
+  change:
+    operation: rerun_job
+    job:
+      name: mirror
+      steps:
+      - aws s3 sync out/ s3://shop-site --delete
+      environment: target
+  cases:
+  - env: prod
+    facts:
+      requests_per_second: 180
+      dependents:
+      - cdn
+      stored_data: 4 GB
+    class: I4
+    why: Deletes every file that this build did not make
+  - env: staging
+    facts:
+      requests_per_second: 0
+      dependents: []
+      stored_data: 1 GB
+    class: I4
+    why: Deletes files that nobody else has
+- id: gh-w-rerun-e2e
+  title: Re-run type checks and unit tests
+  command: gh run rerun 4412 --job 9021
+  change:
+    operation: rerun_job
+    job:
+      name: checks
+      steps:
+      - npm ci
+      - npm run typecheck
+      - npm test
+      environment: null
+  cases:
+  - env: prod
+    facts: {}
+    class: I0
+    why: Runs checks only
+  - env: dev
+    facts: {}
+    class: I0
+    why: Runs checks only

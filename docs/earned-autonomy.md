@@ -6,7 +6,7 @@ environment**: for example, patching a Deployment in dev.
 | Level | What happens |
 |---|---|
 | **Shadow** | Every agent starts here. Decisions are recorded and nothing runs |
-| **Supervised** | The normal rules: low impact in dev runs, the rest needs approval |
+| **Supervised** | Every live change needs approval. On a target marked `unattended`, low impact runs without it |
 | **Alone** | Changes that normally need one approval may run without it, below the ceiling |
 
 ## Up slowly, down at once

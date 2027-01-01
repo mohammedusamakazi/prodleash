@@ -182,7 +182,7 @@ class Executor:
             level = level_of(db, Key.of({**row, "environment": plan.environment.value}))
         if level is Level.SHADOW:
             raise Void("the agent is no longer trusted with this kind of change")
-        earned = outcome_for(level, decision.impact, plan.environment)
+        earned = outcome_for(level, decision.impact, plan.environment, self.target.unattended)
         required = max(earned, Outcome[row["outcome"]])
         if required is Outcome.BLOCK:
             raise Void("the change is blocked")

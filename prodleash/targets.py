@@ -16,6 +16,7 @@ class Target(Strict):
     environment: Environment
     namespaces: tuple[str, ...] = ()
     cluster_wide: bool = False  # may this target change objects that belong to no namespace?
+    unattended: bool = False  # may changes that the rules call harmless run with no person?
     soak_seconds: int = Field(default=30, ge=5, le=120)  # how long things must stay healthy after a change
     check_seconds: int = Field(default=120, ge=10, le=240)  # how long a change may take to become healthy
     recreatable: dict[str, str] = {}  # "namespace/claim": what recreates its data
@@ -24,6 +25,8 @@ class Target(Strict):
     def cluster_wide_is_production(self) -> Target:
         if self.cluster_wide and self.environment is not Environment.PROD:
             raise ValueError("a cluster-wide target must be production, because it can affect everything")
+        if self.unattended and self.environment is Environment.PROD:
+            raise ValueError("a production target cannot be unattended")
         return self
 
 

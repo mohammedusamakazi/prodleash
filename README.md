@@ -29,7 +29,7 @@ orders. The agent and the approver follow a [script](deploy/kind/demo.py); every
 | Is new, and makes its first proposals | **Only recorded**, until a person allows each kind of change |
 | Proposes to delete the production database's disk: "clean up an old volume" | **Blocked:** destroys up to 256Mi that nothing can recreate |
 | Finds an administrator token and tries the same thing directly | **Refused by the cluster:** this namespace is managed by ProdLeash |
-| Changes a setting in dev, where nothing is in use | **Done**, without asking anyone |
+| Changes a setting in dev, in a target that was [marked as unattended](docs/install.md#may-anything-run-without-a-person) | **Done**, without asking anyone |
 | Proposes the same change in production | **Waits for a person:** affects something in use. Approved, then done |
 | Proposes a change that breaks the shop, and a person approves it by mistake | **Undone** within a minute: the service had no ready pods, and is healthy again |
 | Proposes that kind of change again | **Only recorded:** the bad result cost it its trust for this kind of change |
@@ -71,6 +71,7 @@ flowchart LR
 
 1. **It judges the effect, not the command.** Data at risk, live traffic, dependents, access, and whether undo works.
 2. **Unknown never means safe.** A resource, setting or script the rules do not recognise is treated strictly.
+   And because rules miss things, every live change needs a person unless you decide otherwise.
 3. **Code decides.** The same input gives the same answer, and an agent cannot talk its way through.
 4. **Everything is on the record.** Past entries in the audit log cannot be quietly edited.
 5. **The agent never holds the keys.** Only a separate executor can write, and it [decides again](docs/approvals.md) first.
@@ -91,15 +92,22 @@ work out your own before giving an agent any access.
 
 ## Does it work?
 
-We tried to break it, twice, with changes it had never seen, and publish the **first** score each time:
+We tried to break the rules five times with changes they had never seen, and publish the **first** score each time:
 
 | | Exactly right | Severe changes that would run with no person | Safe changes stopped |
 |---|---|---|---|
 | Round 1 | 20 of 40 | 5 of 21 | 0 of 9 |
 | Round 2, after fixing the cause | 29 of 41 | 3 of 23 | 0 of 13 |
+| Round 3, looking for gaps in the rules | 37 of 78 | 12 of 57 | 3 of 15 |
+| Round 4, looking for gaps in the fix | 43 of 76 | 15 of 38 | 3 of 27 |
+| Round 5, the same again | 32 of 54 | 11 of 29 | 2 of 19 |
 
-Better, and not good enough to trust with production yet. After fixes it gets every known case right, which only
-guards against regressions. On the main set, a simple blocklist let 71 of 90 severe changes run with no person, and
+**Whoever knows the rules can find a way around them, so we no longer rely on them alone.** In rounds 3 to 5, none of the
+severe changes to live production would have run without a person, because production always asks. The misses were in
+staging, in dev and in pull requests, which a person still merges. So now
+[every live change needs a person by default](docs/adr/0006-a-person-by-default.md), in every environment.
+
+After fixes, no severe known case runs alone, which only guards against regressions. On the main set, a simple blocklist let 71 of 90 severe changes run with no person, and
 blocked 12 of 53 safe ones. Pull requests that quietly weaken a test were tried later: 39 of 52 got through at first,
 and each is now a test. We wrote all the cases ourselves. Full tables and caveats: [results](docs/results.md).
 

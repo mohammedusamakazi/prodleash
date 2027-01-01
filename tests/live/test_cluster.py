@@ -98,7 +98,7 @@ def test_a_setting_is_traced_to_the_service_that_reads_it() -> None:
         patch={"data": {"DB_HOST": "elsewhere"}},
     )  # fmt: skip
     assert {"Deployment/orders", "Service/orders"} <= set(plan.facts.dependents)
-    assert decision.outcome is Outcome.ASK_ONE
+    assert decision.outcome is Outcome.ASK_TWO  # nobody can see what an unfamiliar setting does
 
 
 def test_a_patch_that_changes_nothing_is_allowed() -> None:
