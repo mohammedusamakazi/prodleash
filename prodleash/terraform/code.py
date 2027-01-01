@@ -33,17 +33,31 @@ DATA = {
     "aws_subnet", "aws_subnets", "aws_vpc",
 }  # fmt: skip
 
-GAP = r"(?:\s|/\*.*?\*/|(?:#|//)[^\n]*\n)*"
+# Possessive, so that code full of comments cannot keep the search busy for hours.
+GAP = r"(?>\s+|/\*.*?\*/|(?:#|//)[^\n]*\n)*+"
 READS = re.compile(rf"\b(file\w*|templatefile|templatestring){GAP}\(", re.S)
 # The only accepted form: a fixed name inside the folder.
 FIXED = re.compile(
-    r'(?:file|filebase64|filesha256|filemd5|templatefile)\("(?:\$\{path\.module\}/)?([\w./-]+)"[,)]'
+    r"(file|filebase64|file(?:base64)?sha(?:256|512)|filesha1|filemd5|fileexists|templatefile)"
+    r'\("(?:\$\{path\.module\}/)?([\w./-]+)"[,)]'
 )
 PLUGIN_FUNCTION = re.compile(rf"\bprovider{GAP}::", re.S)
 
 
 def check_code(files: Files, providers: tuple[str, ...]) -> None:
     """Returns if the code may be planned. `providers` are names such as hashicorp/aws."""
+    try:
+        _check(files, providers)
+    except (
+        AttributeError,
+        KeyError,
+        TypeError,
+        RecursionError,
+    ) as error:  # a block where a value belongs, ...
+        raise Refused(f"the code has an unexpected form ({type(error).__name__})") from None
+
+
+def _check(files: Files, providers: tuple[str, ...]) -> None:
     if len(files) > MAX_FILES or sum(map(len, files.values())) > MAX_BYTES:
         raise Refused("the folder is too large to check")
     for path in files:
@@ -157,14 +171,16 @@ def _check_blocks(
             for (of, name), body in _inner(block, 2):
                 chosen = str(body.get("provider", of.partition("_")[0])).strip("${}")
                 known(chosen.partition(".")[0])
-                if found := sorted({"provisioner", "connection"} & body.keys()):
+                made = {_name(key) for block in body.get("dynamic", []) for key in _own(block)}
+                if found := sorted({"provisioner", "connection"} & (body.keys() | made)):
                     raise Refused(f"{path}: {of}.{name} has a {found[0]}, which runs commands")
                 if kind == "data" and of not in DATA:
                     raise Refused(f"{path}: reading {of} is not accepted")
     for block in blocks.get("module", []):
         for (name,), body in _inner(block, 1):
             source = _name(body.get("source", ""))
-            inside = source.startswith("./") and ".." not in PurePosixPath(source).parts
+            parts = PurePosixPath(source).parts  # none: the module would include itself, without end
+            inside = source.startswith("./") and bool(parts) and ".." not in parts
             folder = PurePosixPath(path).parent / source
             if not inside or not any(PurePosixPath(p).parent == folder for p in code):
                 raise Refused(f"{path}: the module {name} has to be a folder inside this one")
@@ -192,5 +208,7 @@ def _check_functions(path: str, text: str) -> None:
         raise Refused(f"{path}: functions of a provider are not accepted")
     for call in READS.finditer(text):
         fixed = FIXED.match(text, call.start())
-        if not fixed or fixed[1].startswith("/") or ".." in PurePosixPath(fixed[1]).parts:
+        if not fixed or fixed[2].startswith("/") or ".." in PurePosixPath(fixed[2]).parts:
             raise Refused(f"{path}: {call[1]} may only read a fixed name inside the folder")
+        if fixed[1] == "templatefile" and fixed[2].endswith(".tf"):  # as a template, even its comments run
+            raise Refused(f"{path}: Terraform code cannot be used as a template")

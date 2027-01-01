@@ -6,6 +6,7 @@ It holds the agent's own token and has no access to the cluster.
 | Tool | What it does |
 |---|---|
 | `propose_kubernetes_change` | Proposes one change to one object. Returns the decision and the reasons |
+| `propose_terraform_change` | Proposes to apply one commit of [Terraform code](terraform.md). Planning takes minutes, so the agent asks for the result later |
 | `get_change` | Says what became of a change the agent proposed |
 
 There is deliberately no tool to run a command, approve a change, read a secret or change the rules.
@@ -36,7 +37,7 @@ arguments, and the same `env`:
 
 ```json
 "args": ["run", "-i", "--rm", "-e", "PRODLEASH_URL", "-e", "PRODLEASH_AGENT_TOKEN",
-         "ghcr.io/mohammedusamakazi/prodleash:0.3.1", "mcp"]
+         "ghcr.io/mohammedusamakazi/prodleash:0.4.0", "mcp"]
 ```
 
 An agent that reads the cluster needs its own read-only account. ProdLeash does not provide one.

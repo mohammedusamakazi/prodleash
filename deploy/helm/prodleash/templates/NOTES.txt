@@ -1,5 +1,5 @@
 ProdLeash now guards: {{ range $name, $target := .Values.targets }}{{ $name }} ({{ $target.environment }}) {{ end }}
-No other service account can write to these namespaces any more.
+No other service account can write to the namespaces of these targets any more.
 
 Open the approvals page:
 {{- if .Values.ingress.enabled }}

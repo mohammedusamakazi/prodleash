@@ -79,6 +79,10 @@ def commit_swapped(desk: CloudDesk) -> None:
     desk.sql("update changes set proposal = replace(proposal, %s, %s)", COMMIT, "b" * 40)
 
 
+def other_description(desk: CloudDesk) -> None:
+    desk.sql('update changes set shown = jsonb_set(shown, \'{lines}\', \'[["tags", "a", "b"]]\')')
+
+
 def older_rules(desk: CloudDesk) -> None:
     desk.sql("update changes set policy = '1'")
 
@@ -86,7 +90,7 @@ def older_rules(desk: CloudDesk) -> None:
 @pytest.mark.parametrize(
     "meanwhile",
     [drifted, nothing_left, other_code, output_changed, secret_changed, trust_lost, approval_removed,
-     commit_swapped, older_rules],
+     commit_swapped, other_description, older_rules],
 )  # fmt: skip
 def test_the_approval_is_void_when_something_changed(
     cloud: CloudDesk, meanwhile: Callable[[CloudDesk], None]

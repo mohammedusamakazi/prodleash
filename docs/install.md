@@ -42,7 +42,7 @@ prometheus:
 [company account](company-sign-in.md) instead of a password. To hash a person's password:
 
 ```bash
-docker run --rm -it ghcr.io/mohammedusamakazi/prodleash:0.3.1 hash-password
+docker run --rm -it ghcr.io/mohammedusamakazi/prodleash:0.4.0 hash-password
 ```
 
 **3. Store the secrets.** The chart only refers to this Secret. Helm keeps a copy of everything it is given, so they should
@@ -59,7 +59,7 @@ kubectl create secret generic prodleash -n prodleash \
 **4. Install.**
 
 ```bash
-helm install prodleash oci://ghcr.io/mohammedusamakazi/charts/prodleash --version 0.3.1 \
+helm install prodleash oci://ghcr.io/mohammedusamakazi/charts/prodleash --version 0.4.0 \
   -n prodleash -f values.yaml --wait
 ```
 
@@ -98,7 +98,7 @@ Up to v0.2.0 there is no such setting, and harmless changes outside production a
 
 ## Limits
 - Install it once per cluster. It guards the cluster it runs in.
-- A target can only consist of namespaces. Changes to objects outside any namespace are refused.
+- A target consists of namespaces or of [Terraform code](terraform.md). Changes to objects outside any namespace are refused.
 - Whoever can change the `prodleash` namespace can change who approves. Keep agents and their tokens out of it.
 - The gateway runs as one copy. While it restarts, agents cannot propose anything, and the lock stays on.
 

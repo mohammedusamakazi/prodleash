@@ -1,0 +1,13 @@
+# For the Terraform demo (deploy/kind/terraform_demo.py): one target whose code is in a repository.
+targets:
+  shop-cloud:
+    environment: prod
+    terraform:
+      repo: https://git.cloud/infrastructure.git
+      branch: main
+      folder: shop
+      state: {bucket: state, key: shop, region: us-east-1, use_path_style: "true", use_lockfile: "true"}
+terraform:
+  gitCaSecret: git-ca
+  access:
+    shop-cloud: {planSecret: cloud-reads, applySecret: cloud-writes}

@@ -56,6 +56,7 @@ class Box:
         self.asked: list[str] = []
         self.sent: dict[str, Any] = {}
         self.error = ""
+        self.more: dict[str, Any] = {}
         self.applied: dict[str, Any] = {"problem": "", "left": False}
 
     def answer(self, request: httpx.Request) -> httpx.Response:
@@ -65,7 +66,7 @@ class Box:
             if self.error:
                 return httpx.Response(422, json={"error": self.error})
             changes = bool(self.plan["resource_changes"])
-            return httpx.Response(200, json={"id": "1", "changes": changes, "plan": self.plan})
+            return httpx.Response(200, json={"id": "1", "changes": changes, "plan": self.plan, **self.more})
         return httpx.Response(200, json=self.applied if request.url.path == "/apply" else {})
 
     @property
@@ -147,6 +148,28 @@ def test_a_new_name_that_deletes_the_database_is_blocked(cloud: CloudDesk) -> No
     assert ">DELETE<" in page and "aws_db_instance.orders" in page and "<button" not in page
 
 
+def test_a_change_of_an_output_is_shown(cloud: CloudDesk) -> None:
+    outputs = {"address": {"actions": ["update"], "after": "x"}, "same": {"actions": ["no-op"], "after": "y"}}
+    cloud.box.plan = shown(output_changes=outputs)
+    cloud.box.more = {"changes": True}
+    change = cloud.ask()
+    assert cloud.plan()[0] == "waiting"
+    page = cloud.page(change["id"])
+    assert "output.address" in page and "output.same" not in page
+
+
+def test_connections_are_shown_and_do_not_change_the_decision(cloud: CloudDesk) -> None:
+    outcomes = set()
+    for connections, text in ((12, "up to 12 connections"), (0, "up to 0"), (None, "not measured")):
+        cloud.box.more = {"connections": {"aws_db_instance.orders": connections}}
+        change = cloud.ask()
+        cloud.plan()
+        assert text in cloud.page(change["id"])
+        outcomes.add(cloud.sql("select impact, outcome from changes where id = %s", change["id"])[0])
+        cloud.answer("asha", change["id"], "reject")
+    assert len(outcomes) == 1
+
+
 def test_even_a_harmless_change_in_development_needs_a_person(cloud: CloudDesk) -> None:
     cloud.box.plan = shown(item({"tags": {"a": "1"}}, {"tags": {"a": "2"}}, "aws_sns_topic.news"))
     cloud.ask("cloud-dev")
@@ -166,6 +189,15 @@ def test_hidden_code_is_refused_before_anything_runs(cloud: CloudDesk) -> None:
     status, why = cloud.plan()
     assert status == "refused" and "external" in why
     assert cloud.box.asked == []
+
+
+@pytest.mark.parametrize("change", [None, {"actions": ["explode"], "before": None, "after": {}}])
+def test_a_plan_of_an_unexpected_form_is_refused_and_the_planner_goes_on(
+    cloud: CloudDesk, change: Any
+) -> None:
+    cloud.box.plan = shown({"address": "aws_sqs_queue.q", "type": "aws_sqs_queue", "change": change})
+    cloud.ask()
+    assert cloud.plan()[0] == "refused"
 
 
 def test_nothing_to_do_is_said(cloud: CloudDesk) -> None:

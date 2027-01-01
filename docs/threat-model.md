@@ -1,7 +1,7 @@
 # Threat model
 
 The last column says which phase of the [roadmap](../README.md#roadmap) an answer belongs to. Phases 1 to 3 are built for
-Kubernetes. **Not built: T7**, because Terraform is not planned or carried out by ProdLeash yet.
+Kubernetes, and for Terraform except undo and earned autonomy.
 
 ## What we protect
 Production data, service availability, credentials, and a truthful record of what happened.
@@ -24,7 +24,7 @@ flowchart LR
   classDef key fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
   A["Agent<br/>untrusted, read-only"]:::ext -- "typed proposal" --> G["Gateway<br/>decides"]:::core
   G -- "approved change hash" --> E["Executor<br/>holds write credentials"]:::key
-  G --> S["Plan sandbox<br/>no write credentials"]:::core
+  G --> S["Plan sandbox<br/>can only read the cloud"]:::core
   P["Approver"]:::ext <-- "facts, decision" --> G
   E --> L["Live systems"]:::ext
 ```
@@ -38,7 +38,7 @@ flowchart LR
 | T4 | A harmful change looks harmless | Impact is worked out from the live system; anything unknown is treated more strictly | 1 (rules), 2 (live facts) |
 | T5 | The agent claims the wrong environment | The environment comes from the registered target, the object must belong to it, and a change that reaches outside it is judged as production | 1, 2 |
 | T6 | A change is altered after approval | The approval covers the hash of the change, the live version and the policy version | 2 |
-| T7 | Terraform runs hostile code during planning | Sandbox without write credentials, allow-listed providers and modules, restricted network, no `external` data sources or provisioners | 2, **not built** |
+| T7 | Terraform runs hostile code during planning | Only commits from the main branch. The code is [checked before it runs](terraform.md), then planned in a sandbox with read-only credentials and nothing else. **The network is only limited if you set it.** To apply, the same code runs with write credentials, after a person approved it | 2 |
 | T8 | An approval is replayed or forged | Single use, expiring, tied to a known person who did not start the agent. With [company sign-in](company-sign-in.md), two approvals also mean two company accounts | 2 and 3 |
 | T9 | The agent words the approval request to mislead | Code writes the facts; the agent's reason is shown apart and marked unverified | 2 |
 | T10 | A harmful change is split into small ones | A person is asked after five changes an hour by one agent to one target. Changes are not yet assessed together | 2 |

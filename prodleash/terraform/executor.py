@@ -15,7 +15,15 @@ from prodleash.gateway.store import Row
 from prodleash.impact import Outcome
 from prodleash.live.plan import Refused
 from prodleash.redact import redact
-from prodleash.terraform.plan import Fetch, Planned, Sandbox, SandboxFailed, TerraformProposal, make_plan
+from prodleash.terraform.plan import (
+    Fetch,
+    Planned,
+    Sandbox,
+    SandboxFailed,
+    TerraformProposal,
+    make_plan,
+    shown,
+)
 from prodleash.terraform.planner import needed
 
 STALE = "apply failed: Error: Saved plan is stale"  # OpenTofu says this before it touches anything
@@ -51,6 +59,9 @@ class TerraformExecutor(Worker):
             raise Void("there is nothing left to do")
         if planned.hash != row["change_hash"]:
             raise Void("the plan is not the one that was approved, because the cloud has changed since")
+        now = shown(proposal, planned, [])
+        if any(row["shown"].get(k) != now[k] for k in ("commit", "resources", "lines", "left_out")):
+            raise Void("people were shown something else than this plan")
         if planned.decision.environment.value != row["environment"]:
             raise Void("the change now reaches another environment")
         self._level(row, planned.decision.environment)

@@ -163,7 +163,12 @@ def _plan_terraform(args: argparse.Namespace) -> int:
 def _sandbox() -> Sandbox:
     from prodleash.terraform.plan import Sandbox
 
-    return Sandbox(os.environ.get("PRODLEASH_SANDBOX_SOCKET", "/run/sandbox/socket"))
+    socket = Path(os.environ.get("PRODLEASH_SANDBOX_SOCKET", "/run/sandbox/socket"))
+    for _ in range(120):  # both containers start at the same time
+        if socket.exists():
+            return Sandbox(str(socket))
+        time.sleep(0.5)
+    raise ValueError(f"no sandbox is listening at {socket}")
 
 
 class Worker(Protocol):

@@ -23,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Coroutine, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -42,6 +42,7 @@ TARGETS = str(ROOT / "config" / "targets.kind.yaml")
 SETTINGS = {"api_version": "v1", "kind": "ConfigMap", "name": "orders-settings", "operation": "patch"}
 PRODLEASH = [sys.executable, "-m", "prodleash"]
 RECORD = os.environ.get("DEMO_RECORD")
+Story = Callable[[Client, str], Coroutine[Any, Any, None]]
 report: list[str] = []
 facts: dict[str, Any] = {}
 
@@ -263,18 +264,25 @@ def main() -> None:
     parser.add_argument("--installed", action="store_true", help="install the Helm chart first, and use that")
     parser.add_argument("--image", help="with --installed: run the agent's connection from this image too")
     args, helm_options = parser.parse_known_args()
+    perform(story, ["shop-prod", "shop-dev"], args.installed, args.image, helm_options)
+
+
+def perform(
+    story: Story, targets: list[str], in_cluster: bool, image: str | None, helm_options: list[str]
+) -> None:
+    """Starts everything, lets the agent and the approver play the story, and checks the audit log."""
     token, password = secrets.token_hex(32), secrets.token_hex(16)
     people = {
         n: {"password": hash_password(p)} for n, p in (("asha", password), ("owner", secrets.token_hex(16)))
     }
     doctor = {"token_sha256": hashlib.sha256(token.encode()).hexdigest(), "version": "1", "owner": "owner",
-              "targets": ["shop-prod", "shop-dev"]}  # fmt: skip
+              "targets": targets}  # fmt: skip
     # The agent's side gets the gateway's address and its own token, and nothing else.
     env = {"PRODLEASH_URL": URL, "PRODLEASH_AGENT_TOKEN": token, "PATH": os.environ["PATH"]}
     command, arguments = sys.executable, ["-m", "prodleash", "mcp"]
-    if args.image:
+    if image:
         passed = ["-e", "PRODLEASH_URL", "-e", "PRODLEASH_AGENT_TOKEN"]
-        command, arguments = "docker", ["run", "-i", "--rm", "--network=host", *passed, args.image, "mcp"]
+        command, arguments = "docker", ["run", "-i", "--rm", "--network=host", *passed, image, "mcp"]
 
     async def connected() -> None:
         async with Client(StdioServerParameters(command=command, args=arguments, env=env, cwd=ROOT)) as agent:
@@ -283,10 +291,10 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         access = Path(folder) / "access.yaml"
         access.write_text(yaml.safe_dump({"agents": {"pipeline-doctor": doctor}, "people": people}))
-        with installed(access, helm_options) if args.installed else on_this_machine(access):
+        with installed(access, helm_options) if in_cluster else on_this_machine(access):
             asyncio.run(connected())
     verify = ["python", "-m", "prodleash", "verify", "--database"]
-    if args.installed:
+    if in_cluster:
         checked = run("kubectl", "exec", "-n", "prodleash", "deployment/prodleash-gateway", "--", *verify)
     else:
         checked = run(sys.executable, *verify[1:])

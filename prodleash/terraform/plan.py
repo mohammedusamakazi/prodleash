@@ -92,6 +92,8 @@ class Planned:
     change: TerraformChange
     hash: str
     decision: Decision
+    outputs: tuple[str, ...]  # the names of those that change
+    connections: dict[str, int | None]  # shown to the approver; the rules do not use it
 
 
 def make_plan(commit: str, target: Target, sandbox: Sandbox, fetch: Fetch, lock: bool) -> Planned:
@@ -103,6 +105,15 @@ def make_plan(commit: str, target: Target, sandbox: Sandbox, fetch: Fetch, lock:
         answer = sandbox.plan(files, about.state, lock)
     except SandboxFailed as problem:
         raise Refused(f"no plan could be made: {redact(str(problem))}") from None
+    try:
+        return _judged(commit, target, answer)
+    except Refused:
+        raise
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        raise Refused(f"the plan has an unexpected form ({type(error).__name__})") from None
+
+
+def _judged(commit: str, target: Target, answer: dict[str, Any]) -> Planned:
     change = read_plan(answer["plan"])
     # Traffic is not measured, and saying so makes every rule assume that the service is in use.
     facts = Facts(unknown=("requests_per_second",))
@@ -113,6 +124,8 @@ def make_plan(commit: str, target: Target, sandbox: Sandbox, fetch: Fetch, lock:
         change=change,
         hash=plan_hash(commit, change, outputs),
         decision=decide(change, facts, target.environment),
+        outputs=tuple(sorted(k for k, v in outputs.items() if v.get("actions") != ["no-op"])),
+        connections=dict(answer.get("connections") or {}),
     )
 
 
@@ -188,8 +201,10 @@ def shown(proposal: TerraformProposal, planned: Planned, reasons: list[str]) -> 
                 "resources": [
                     [WORDS[tuple(item["change"]["actions"])], item["address"]]
                     for item in planned.change.resource_changes
-                ],
+                ]
+                + [["change", f"output.{name}"] for name in planned.outputs],
                 "left_out": left_out,
+                "connections": [[k, v] for k, v in planned.connections.items()],
             }
         )
     )
