@@ -57,6 +57,15 @@ spec:
             {{- include "prodleash.env" . | nindent 12 }}
             - name: PRODLEASH_SESSION_SECRET
               valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: session-secret}}
+            {{- with .Values.oidc }}
+            {{- if .issuer }}
+            - {name: PRODLEASH_OIDC_ISSUER, value: {{ .issuer | quote }}}
+            - {name: PRODLEASH_OIDC_CLIENT_ID, value: {{ .clientId | quote }}}
+            - {name: PRODLEASH_OIDC_PUBLIC_URL, value: {{ .publicUrl | quote }}}
+            - name: PRODLEASH_OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: {{ $.Values.secretName }}, key: oidc-client-secret}}
+            {{- end }}
+            {{- end }}
           ports: [{name: http, containerPort: 8080}]
           readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5, timeoutSeconds: 6}
           livenessProbe: {tcpSocket: {port: http}, initialDelaySeconds: 20}

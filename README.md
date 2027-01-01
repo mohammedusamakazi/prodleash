@@ -141,7 +141,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 |---|---|
 | 2 minutes | [Problem and value](docs/problem-and-value.md) |
 | 10 minutes | [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md) |
-| An agent to connect | [Connect an agent](docs/connect-an-agent.md) and [approvals](docs/approvals.md) |
+| An agent to connect | [Connect an agent](docs/connect-an-agent.md), [approvals](docs/approvals.md) and [company sign-in](docs/company-sign-in.md) |
 | An agent to read | [Pipeline Doctor](examples/pipeline_doctor), and what happens when its model is talked round |
 | Longer | [How changes are labelled](docs/labelling.md), [results](docs/results.md), [design decisions](docs/adr/README.md), [the rules](prodleash/analyze) |
 

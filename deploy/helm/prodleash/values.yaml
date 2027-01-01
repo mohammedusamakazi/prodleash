@@ -20,6 +20,13 @@ prometheus:
   url: ""
   query: "" # has to contain NAMESPACE and SERVICE; empty: the rate of http_requests_total
 
+# Sign-in through the company's identity provider, see docs/company-sign-in.md. The client's secret belongs in the
+# Secret above, with the key oidc-client-secret.
+oidc:
+  issuer: "" # exactly as the provider writes it, such as https://login.example.com
+  clientId: ""
+  publicUrl: "" # where people open the approvals page, such as https://prodleash.example.com
+
 image:
   repository: ghcr.io/mohammedusamakazi/prodleash
   tag: "" # empty: the version of this chart

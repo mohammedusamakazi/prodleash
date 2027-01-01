@@ -11,3 +11,6 @@ people:
     password: "replace me" # the output of: python -m prodleash hash-password
   ben:
     password: "replace me"
+  # With company sign-in (docs/company-sign-in.md), a person has an email or a subject instead:
+  # chen:
+  #   email: chen@example.com

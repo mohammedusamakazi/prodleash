@@ -38,7 +38,8 @@ prometheus:
 ```
 
 **2. Say who may propose and who may approve**, in `access.yaml`. Start from the
-[example](../config/access.example.yaml), which also says how to make an agent's token. To hash a person's password:
+[example](../config/access.example.yaml), which also says how to make an agent's token. People can use their
+[company account](company-sign-in.md) instead of a password. To hash a person's password:
 
 ```bash
 docker run --rm -it ghcr.io/mohammedusamakazi/prodleash:0.2.0 hash-password
@@ -83,6 +84,8 @@ mark a target outside production:
 ```
 
 **The rules [miss things](results.md)**, so do this only where a mistake is cheap.
+
+Up to v0.2.0 there is no such setting, and harmless changes outside production always run alone.
 
 ## Later
 | Task | How |
