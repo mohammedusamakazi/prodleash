@@ -107,8 +107,8 @@ severe changes to live production would have run without a person, because produ
 staging, in dev and in pull requests, which a person still merges. So now
 [every live change needs a person by default](docs/adr/0006-a-person-by-default.md), in every environment.
 
-After fixes, no severe known case runs alone, which only guards against regressions. On the main set, a simple blocklist let 71 of 90 severe changes run with no person, and
-blocked 12 of 53 safe ones. Pull requests that quietly weaken a test were tried later: 39 of 52 got through at first,
+After fixes, no severe known case runs alone, which only guards against regressions. On the main set, a
+simple blocklist let 71 of 90 severe changes run with no person, and blocked 12 of 53 safe ones. Pull requests that quietly weaken a test were tried later: 39 of 52 got through at first,
 and each is now a test. We wrote all the cases ourselves. Full tables and caveats: [results](docs/results.md).
 
 ## Try it
@@ -153,7 +153,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 | 1 | Impact check, policy, audit log, shadow mode | Done |
 | 2 | Live facts, agent connection (MCP), approvals, executor | Done for Kubernetes |
 | 3 | [Verification and undo](docs/verify-and-undo.md), [earned autonomy](docs/earned-autonomy.md) | Done for Kubernetes, except approving in Slack |
-| 4 | [Pipeline Doctor](examples/pipeline_doctor), a demo agent | Works in shadow mode. With a [small open model](examples/pipeline_doctor/README.md#how-a-real-model-did) it found 15 of 17 causes, and ProdLeash blocked two bad fixes |
+| 4 | [Pipeline Doctor](examples/pipeline_doctor), a demo agent | Works in shadow mode. With a [small open model](examples/pipeline_doctor/README.md#on-builds-that-really-failed) it found the cause of 23 of 28 real failures, but repaired few of them. ProdLeash blocked bad fixes, and missed one |
 | 5 | Demo video, releases, [Helm chart](docs/install.md) | Done for Kubernetes |
 
 Found a way past it? See [SECURITY.md](SECURITY.md).

@@ -45,7 +45,7 @@ class Scripted:
 class Ollama:
     """An open model, served by Ollama. Nothing leaves the machine that runs it."""
 
-    CONTEXT = 8192  # tokens for question and answer together
+    CONTEXT = 12288  # tokens for question and answer together
     ANSWER = 2000
 
     def __init__(self, model: str, http: httpx.Client | None = None) -> None:
@@ -69,6 +69,8 @@ class Ollama:
             response = self._http.post("/api/chat", json=body)
         except httpx.ReadTimeout:
             raise NoAnswer("no answer in time") from None
+        if response.is_server_error:  # it gave up on this question; the next one may work
+            raise NoAnswer(f"the model server failed with {response.status_code}")
         response.raise_for_status()  # a missing model stops the run; it is not a wrong answer
         reply = response.json()
         if reply.get("done_reason") != "stop":

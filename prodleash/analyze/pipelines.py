@@ -248,12 +248,9 @@ def _check_settings(path: str, diff: list[str], added: list[str], removed: list[
         changed += [x.strip() for x in removed if not THRESHOLD.search(x)]
         unclear = any(x and not (mixed and PLAIN.fullmatch(x)) for x in changed)
     else:
-        # Next to a check, only a new version number is clear. `PYTEST = true` above it is not.
-        near = any(GATE.search(line) for line in diff)
+        # A build script can hold a check that we do not know by name, so only a new version number is clear.
         kept = {VERSION.sub("", x).strip() for x in removed}
-        unclear = near and (
-            len(added) != len(removed) or any(VERSION.sub("", x).strip() not in kept for x in added)
-        )
+        unclear = len(added) != len(removed) or any(VERSION.sub("", x).strip() not in kept for x in added)
     if unclear:
         yield Finding(Impact.I3, f"{path}: changes how checks are run, in a way that no rule recognises")
 
