@@ -13,6 +13,7 @@ import yaml
 from examples.pipeline_doctor.builds import HERE, Run, load_builds
 from examples.pipeline_doctor.doctor import SYSTEM, Diagnosis, NoAnswer, examine, prompt_for, propose
 from examples.pipeline_doctor.models import MAX_TOKENS, PRICES, Claude, Ollama, OverBudget, Scripted
+from examples.pipeline_doctor.real import load_real_builds
 from examples.pipeline_doctor.score import score
 from prodleash.impact import Environment, Outcome
 
@@ -170,7 +171,7 @@ def test_an_unusable_reply_of_an_open_model_goes_to_a_person(bad: dict[str, Any]
 def test_a_question_that_would_be_cut_is_not_sent() -> None:
     model, sent = ollama()
     with pytest.raises(NoAnswer, match="too long"):
-        model.diagnose("system", "x" * 20_000)
+        model.diagnose("system", "x" * 2 * Ollama.CONTEXT)
     assert not sent
 
 
@@ -178,6 +179,8 @@ def test_every_build_fits_the_open_model() -> None:
     model, _ = ollama()
     for build in BUILDS.values():
         model.diagnose(SYSTEM, prompt_for(build.run))
+    for real in load_real_builds():
+        model.diagnose(SYSTEM, prompt_for(real.run))
 
 
 def test_a_missing_model_stops_the_run() -> None:

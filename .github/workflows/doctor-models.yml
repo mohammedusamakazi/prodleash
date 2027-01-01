@@ -7,7 +7,7 @@ on:
   pull_request:
     paths:
       - "examples/pipeline_doctor/*.py"
-      - "examples/pipeline_doctor/builds.yaml"
+      - "examples/pipeline_doctor/*builds.yaml"
       - ".github/workflows/doctor-models.yml"
 
 permissions:
@@ -20,13 +20,15 @@ concurrency:
 jobs:
   score:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
         model: ${{ fromJSON(github.event_name == 'pull_request' && '["qwen3:1.7b"]' || '["qwen3:1.7b", "qwen3:8b"]') }}
+        builds: [written, real]
     env:
       MODEL: ${{ matrix.model }}
+      REAL: ${{ matrix.builds == 'real' && '--real' || '' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -46,5 +48,5 @@ jobs:
       - name: Score
         shell: bash  # with pipefail, so that tee cannot hide a failure
         run: |
-          python -m examples.pipeline_doctor score --model "$MODEL" | tee result.txt
+          python -m examples.pipeline_doctor score $REAL --model "$MODEL" | tee result.txt
           sed -n '/^Answers from/,$p' result.txt >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,52 @@
+# When another workflow fails, an open model looks for the cause. The answer is in this run's summary.
+# It cannot change anything: the token only reads, and the model has no tools.
+name: doctor
+
+on:
+  workflow_run:
+    workflows: [ci, cluster, install, security]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "Number of a failed run in this repository (empty: the newest)"
+        required: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  diagnose:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      MODEL: qwen3:8b
+    steps:
+      - uses: actions/checkout@v6  # the default branch, never the code that failed
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: make install
+      - name: Start Ollama and fetch the model
+        run: |
+          . ./versions.env
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 "$OLLAMA_IMAGE"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/ > /dev/null && break; sleep 1; done
+          docker exec ollama ollama pull "$MODEL" 2>&1 | tail -1
+      - name: Diagnose
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id || inputs.run }}
+        run: |
+          python -m examples.pipeline_doctor diagnose "$GITHUB_REPOSITORY" ${RUN:+--run "$RUN"} --model "$MODEL" \
+            | tee result.txt
+          # Indented, so that nothing in a log or an answer is shown as formatting or a link.
+          sed 's/^/    /' result.txt >> "$GITHUB_STEP_SUMMARY"
