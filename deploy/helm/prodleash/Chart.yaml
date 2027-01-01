@@ -2,8 +2,8 @@ apiVersion: v2
 name: prodleash
 description: A safety gateway between AI agents and production. Agents propose, code decides, people approve.
 type: application
-version: 0.3.0
-appVersion: "0.3.0"
+version: 0.3.1
+appVersion: "0.3.1"
 # ValidatingAdmissionPolicy, which the lock needs, is stable from 1.30.
 kubeVersion: ">=1.30.0-0"
 home: https://github.com/mohammedusamakazi/prodleash
