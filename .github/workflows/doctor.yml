@@ -20,7 +20,7 @@ jobs:
   diagnose:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       MODEL: qwen3:8b
     steps:

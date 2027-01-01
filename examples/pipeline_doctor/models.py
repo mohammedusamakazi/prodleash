@@ -45,7 +45,7 @@ class Scripted:
 class Ollama:
     """An open model, served by Ollama. Nothing leaves the machine that runs it."""
 
-    CONTEXT = 12288  # tokens for question and answer together
+    CONTEXT = 18432  # tokens for question and answer together
     ANSWER = 2000
 
     def __init__(self, model: str, http: httpx.Client | None = None) -> None:
