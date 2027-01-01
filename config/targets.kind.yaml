@@ -7,6 +7,7 @@ targets:
     check_seconds: 45
   shop-dev:
     environment: dev
+    unattended: true # harmless changes run with no person; leave it out to approve every change
     namespaces: [shop-dev]
     soak_seconds: 10
     check_seconds: 45

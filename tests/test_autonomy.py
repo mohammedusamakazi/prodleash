@@ -1,6 +1,7 @@
 """Trust: how it is earned, lost, and what it never covers."""
 
 import re
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -8,12 +9,13 @@ import pytest
 
 from prodleash.autonomy import VERIFIED_NEEDED, Level, outcome_for
 from prodleash.impact import Environment, Impact, Outcome, is_dangerous, required_outcome
+from prodleash.targets import Target
 from tests.test_gateway import ACCESS, Desk, cluster, desk
 from tests.test_live import EDIT, obj
 from tests.test_verify import ROLLOUT, approved, roll_out, shop
 
 __all__ = ["cluster", "desk", "shop"]
-SMALL = {"operation": "patch", "kind": "ConfigMap", "name": "quiet", "patch": {"data": {"A": "b"}}}
+SMALL = {"operation": "patch", "kind": "ConfigMap", "name": "quiet", "patch": {"data": {"WORKERS": "2"}}}
 ACTION = "patch v1/ConfigMap"
 
 
@@ -68,12 +70,12 @@ def test_no_record_lifts_the_ceiling() -> None:
         for impact in Impact:
             usual, alone = (
                 required_outcome(impact, environment),
-                outcome_for(Level.ALONE, impact, environment),
+                outcome_for(Level.ALONE, impact, environment, True),
             )
             if is_dangerous(impact, environment):
                 assert alone is usual
                 assert alone >= Outcome.ASK_ONE
-            assert outcome_for(Level.SUPERVISED, impact, environment) is usual
+            assert outcome_for(Level.SUPERVISED, impact, environment, True) is usual
 
 
 def test_a_new_agent_is_only_recorded(quiet: Desk) -> None:
@@ -192,3 +194,15 @@ def test_the_numbers_in_the_documentation() -> None:
         bad = float(rate) / 100
         assert float(passes) == pytest.approx(100 * (1 - bad) ** VERIFIED_NEEDED, abs=0.06)
         assert int(survives) == round(1 / bad)
+
+
+def test_every_live_change_needs_a_person_unless_the_target_says_otherwise() -> None:
+    for impact, environment in product(Impact, Environment):
+        outcome = outcome_for(Level.SUPERVISED, impact, environment, False)
+        assert (outcome is Outcome.ALLOW) == (impact is Impact.I0)
+        assert outcome >= required_outcome(impact, environment)
+
+
+def test_production_can_never_be_unattended() -> None:
+    with pytest.raises(ValueError, match="cannot be unattended"):
+        Target(environment=Environment.PROD, unattended=True)

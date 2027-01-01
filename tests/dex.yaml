@@ -1,0 +1,16 @@
+# A throwaway identity provider for CI. The password is "ci-only-password"; it protects nothing.
+issuer: http://127.0.0.1:5556/dex
+storage: {type: memory}
+web: {http: 127.0.0.1:5556}
+oauth2: {skipApprovalScreen: true}
+staticClients:
+  - id: prodleash
+    name: ProdLeash
+    secret: ci-only-client
+    redirectURIs: ["http://localhost:8080/login/company/callback"]
+enablePasswordDB: true
+staticPasswords:
+  - email: asha@example.com
+    username: asha
+    userID: 08a8684b-db88-4b73-90a9-3cd1661f5466
+    hash: "$2y$10$lCYong9rJsE.//E7X.HjDeA/7nNa95EIwnuEpyyokP3YZSCPkIPjO"

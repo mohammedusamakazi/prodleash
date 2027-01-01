@@ -1,0 +1,78 @@
+{{- $accounts := printf "system:serviceaccount:%s:" .Release.Namespace -}}
+{{- $owners := dict -}}
+{{- range $name, $target := .Values.targets -}}
+{{- range $target.namespaces -}}
+{{- if hasKey $owners . }}{{ fail (printf "namespace %s belongs to more than one target" .) }}{{ end -}}
+{{- if eq . $.Release.Namespace }}{{ fail "ProdLeash's own namespace cannot be a target" }}{{ end -}}
+{{- $_ := set $owners . $name -}}
+{{- end -}}
+{{- end -}}
+# The planner may only do dry runs.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: prodleash-planner-dry-run-only
+  labels: {{- include "prodleash.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: ["*"], apiVersions: ["*"], operations: ["*"], resources: ["*/*"]}
+  matchConditions:
+    - name: only-the-planner
+      expression: request.userInfo.username == "{{ $accounts }}planner"
+  validations:
+    - expression: has(request.dryRun) && request.dryRun
+      message: the ProdLeash planner may only do dry runs
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: prodleash-planner-dry-run-only
+  labels: {{- include "prodleash.labels" . | nindent 4 }}
+spec:
+  policyName: prodleash-planner-dry-run-only
+  validationActions: [Deny]
+---
+# The lock. In the targets' namespaces, no service account may write except that target's executor and Kubernetes
+# itself. An agent that finds a powerful token still cannot use it here. People are not affected.
+# The namespaces are matched by name, so nobody can unlock one by changing a label.
+# An application that writes to its own namespace, such as an operator, needs an exception.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: prodleash-lock
+  labels: {{- include "prodleash.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - {key: kubernetes.io/metadata.name, operator: In, values: {{ keys $owners | sortAlpha | toJson }}}
+    resourceRules:
+      - {apiGroups: ["*"], apiVersions: ["*"], operations: ["*"], resources: ["*/*"]}
+    excludeResourceRules:
+      - apiGroups: ["", events.k8s.io, coordination.k8s.io]
+        apiVersions: ["*"]
+        operations: ["*"]
+        resources: [events, leases]
+  matchConditions:
+    - name: only-service-accounts
+      expression: request.userInfo.username.startsWith("system:serviceaccount:")
+    - name: not-kubernetes-itself
+      expression: '!request.userInfo.username.startsWith("system:serviceaccount:kube-system:")'
+    - name: not-the-planner-which-has-its-own-policy
+      expression: request.userInfo.username != "{{ $accounts }}planner"
+  validations:
+    - expression: >-
+        request.userInfo.username == "{{ $accounts }}executor-" + {{ $owners | toJson }}[request.namespace]
+      message: this namespace is managed by ProdLeash; propose the change there instead
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: prodleash-lock
+  labels: {{- include "prodleash.labels" . | nindent 4 }}
+spec:
+  policyName: prodleash-lock
+  validationActions: [Deny]

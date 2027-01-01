@@ -1,8 +1,12 @@
 import json
+import os
+import signal
 from pathlib import Path
 
+import psycopg
 import pytest
 
+import prodleash.__main__ as cli
 from prodleash.__main__ import main
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -48,3 +52,33 @@ def test_the_agents_reason_never_changes_the_decision_and_its_secrets_are_remove
     run(tmp_path, "decide", request(tmp_path, agent_reason=reason))
     assert capsys.readouterr().out.startswith("BLOCK")
     assert "hunter2" not in (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+
+
+def test_an_executor_waits_for_the_database_and_finishes_its_change_before_it_stops(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class FakeExecutor:
+        calls = 0
+
+        def __init__(self, *_: object) -> None:
+            pass
+
+        def run_next(self) -> tuple[int, str, str]:
+            FakeExecutor.calls += 1
+            if FakeExecutor.calls == 1:
+                raise psycopg.OperationalError("starting up, password=hunter2")
+            os.kill(os.getpid(), signal.SIGTERM)  # Kubernetes asks it to stop in the middle of a change
+            return 7, "verified", "all is well"
+
+    monkeypatch.setattr(cli, "Executor", FakeExecutor)
+    monkeypatch.setattr(cli, "connect", lambda: (None, None))
+    monkeypatch.setattr(cli.time, "sleep", lambda _: None)
+    monkeypatch.setenv("PRODLEASH_DATABASE_URL", "postgresql://nowhere")
+    before = signal.getsignal(signal.SIGTERM)
+    try:
+        assert cli.main(["execute", "--target", "muk-dev"]) == 0
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    printed = capsys.readouterr().out
+    assert "waiting for the database" in printed and "hunter2" not in printed
+    assert "change 7: verified" in printed and FakeExecutor.calls == 2

@@ -3,10 +3,13 @@
 {% block main %}
 <h1>Sign in to review changes</h1>
 {% if problem %}<p class="stop" role="alert">{{ problem }}</p>{% endif %}
+{% if company %}<p><a class="button" href="/login/company">Sign in with your company account</a></p>{% endif %}
+{% if passwords %}
 <form method="post" action="/login">
   <label for="name">Name</label><input id="name" name="name" autocomplete="username" required>
   <label for="password">Password</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required>
   <div><button class="main">Sign in</button></div>
 </form>
+{% endif %}
 {% endblock %}

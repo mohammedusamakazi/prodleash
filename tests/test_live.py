@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -9,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from prodleash.impact import Environment, Outcome
-from prodleash.live.api import ApiError, KubeApi
+from prodleash.live.api import ApiError, KubeApi, TokenFile
 from prodleash.live.plan import Plan, Proposal, Refused, make_plan, merge_patch
 from prodleash.live.traffic import Traffic
 from prodleash.policy import decide
@@ -402,3 +403,23 @@ def test_a_production_address_is_found_through_a_config_map(cluster: Cluster) ->
 def test_a_proposal_cannot_set_what_nobody_would_be_shown(cluster: Cluster, patch: dict[str, Any]) -> None:
     with pytest.raises(Refused, match="only the cluster"):
         cluster.plan(**{**EDIT, "patch": patch})
+
+
+def test_a_replaced_token_is_used_from_the_next_request_on(tmp_path: Path) -> None:
+    seen = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers["Authorization"])
+        return httpx.Response(200, json={})
+
+    token = tmp_path / "token"
+    http = httpx.Client(base_url="https://k", auth=TokenFile(token), transport=httpx.MockTransport(answer))
+    api = KubeApi(http)
+    token.write_text("first\n")
+    api._send("GET", "/x")
+    token.write_text("second\n")
+    api._send("GET", "/x")
+    assert seen == ["Bearer first", "Bearer second"]
+    token.unlink()
+    with pytest.raises(ApiError, match="cannot reach"):
+        api._send("GET", "/x")

@@ -33,7 +33,7 @@ flowchart LR
 - **Shadow mode on the command line:** you give it a change, it decides and records. Nothing is executed. This is the only
   way for Terraform and pipelines so far.
 - **The gateway, for Kubernetes:** agents propose over MCP, and approved changes are carried out. The steps are in
-  [approvals.md](approvals.md).
+  [approvals.md](approvals.md), and the installation in [install.md](install.md).
 
 ## How the impact is worked out
 Every rule that matches adds a finding. **The most severe one decides**, so a dangerous line cannot hide among harmless ones.
@@ -52,7 +52,8 @@ flowchart TB
   Q4 -- yes --> I1["I1 · one approval, or earned trust"]:::q
   Q4 -- no --> I0["I0 · allowed"]:::ok
 ```
-Outcomes shown are for production. Other environments are in [labelling.md](labelling.md).
+Outcomes shown are for production. Other environments are in [labelling.md](labelling.md). There too, every live change
+needs a person unless the target is marked `unattended` ([why](adr/0006-a-person-by-default.md)).
 
 ## Components
 | Component | Job | Code | Status |
@@ -88,6 +89,9 @@ owner. All are fixed and kept as tests, many in `tests/test_hostile_input.py`. E
 - Terraform and pipeline facts are still typed in by hand, so those decisions are only as good as their input.
 - Facts describe a whole Terraform plan, not each resource in it.
 - Terraform rules cover common AWS types. Other clouds fall back to "not recognised", which is strict.
-- On ordinary resource types, a setting without a rule is still judged only by whether the resource is in use.
+- A changed setting or field needs a rule that knows it is harmless. Such a rule can be wrong: a name like `CACHE_TTL` says
+  nothing about what a program does with it.
+- A new object is checked less closely than a change to an existing one, because nothing depends on it yet.
+- Application code in a pull request is only searched for a few known security mistakes.
 - Pull requests are read line by line, so a check weakened in an unusual way can be missed. Code that behaves
   differently while it is being tested is one example. A person still has to merge the pull request.

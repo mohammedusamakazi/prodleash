@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 from collections import defaultdict
@@ -16,6 +17,7 @@ from pydantic import ValidationError
 
 from prodleash.autonomy import VERIFIED_NEEDED, Level
 from prodleash.gateway.access import SESSION_SECONDS, Sessions
+from prodleash.gateway.oidc import CALLBACK, STATE_SECONDS, Provider, SignInFailed, person_for
 from prodleash.gateway.service import NEEDED, Gateway, NotAllowed
 from prodleash.gateway.store import Row, expire
 from prodleash.gateway.trust import Key, overview, set_stopped, stopped_by
@@ -24,6 +26,8 @@ from prodleash.live.api import ApiError
 from prodleash.live.plan import Refused
 
 COOKIE = "prodleash_session"
+STARTED = "prodleash_sign_in"  # lives from leaving for the provider until coming back
+log = logging.getLogger("prodleash")
 MAX_BODY = 64 * 1024  # an approver has to be able to read it
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self';"
@@ -34,7 +38,9 @@ HEADERS = {
 }
 
 
-def create_app(gateway: Gateway, sessions: Sessions, secure_cookie: bool = True) -> FastAPI:
+def create_app(
+    gateway: Gateway, sessions: Sessions, secure_cookie: bool = True, provider: Provider | None = None
+) -> FastAPI:
     app = FastAPI(title="ProdLeash", docs_url=None, redoc_url=None, openapi_url=None)
     pages = Jinja2Templates(directory=Path(__file__).parent / "templates")
     failures: dict[str, list[float]] = defaultdict(list)
@@ -97,7 +103,11 @@ def create_app(gateway: Gateway, sessions: Sessions, secure_cookie: bool = True)
 
     def page(request: Request, name: str, status_code: int = 200, **values: Any) -> HTMLResponse:
         form = sessions.form_token(request.cookies.get(COOKIE, ""))
-        context = {"person": person(request), "form_token": form, **values}
+        ways = {
+            "company": provider is not None,
+            "passwords": any(p.password for p in gateway.access.people.values()),
+        }
+        context = {"person": person(request), "form_token": form, **ways, **values}
         return pages.TemplateResponse(request, name, context, status_code=status_code)
 
     @app.get("/")
@@ -121,11 +131,51 @@ def create_app(gateway: Gateway, sessions: Sessions, secure_cookie: bool = True)
             if name in gateway.access.people:
                 failures[name] = [*recent, time.monotonic()]
             return page(request, "login.html", 401, problem="Wrong name or password.")
-        response = RedirectResponse("/", 303)
+        return signed_in(RedirectResponse("/", 303), name)
+
+    def signed_in(response: Response, name: str) -> Response:
         response.set_cookie(
             COOKIE, sessions.start(name), max_age=SESSION_SECONDS,
             httponly=True, secure=secure_cookie, samesite="strict",
         )  # fmt: skip
+        return response
+
+    def not_signed_in(request: Request, error: SignInFailed) -> Response:
+        log.warning("company sign-in failed: %s", error)
+        return page(request, "login.html", 400, problem="The company sign-in did not work. Please try again.")
+
+    @app.get("/login/company")
+    def leave_for_provider(request: Request) -> Response:
+        if provider is None:
+            raise HTTPException(404, "company sign-in is not set up")
+        try:
+            url, started = provider.start(sessions)
+        except SignInFailed as error:
+            return not_signed_in(request, error)
+        response = RedirectResponse(url, 303)
+        response.set_cookie(  # "lax", because the browser comes back from another site
+            STARTED, started, max_age=STATE_SECONDS, path=CALLBACK,
+            httponly=True, secure=secure_cookie, samesite="lax",
+        )  # fmt: skip
+        return response
+
+    @app.get(CALLBACK)
+    def back_from_provider(request: Request, state: str = "", code: str = "", error: str = "") -> Response:
+        if provider is None:
+            raise HTTPException(404, "company sign-in is not set up")
+        try:
+            if error or not code:
+                raise SignInFailed("the provider refused")
+            claims = provider.finish(sessions, request.cookies.get(STARTED, ""), state, code)
+        except SignInFailed as problem:
+            return not_signed_in(request, problem)
+        name = person_for(gateway.access, claims)
+        if name is None:
+            log.warning("signed in at the provider, but not listed: sub=%r", claims["sub"])
+            return page(request, "login.html", 403, problem="Your account is not listed as an approver here.")
+        # A page, not a redirect: when a redirect began at another site, browsers hold back a strict cookie.
+        response = signed_in(page(request, "welcome.html", who=name), name)
+        response.delete_cookie(STARTED, path=CALLBACK)
         return response
 
     @app.get("/changes/{change_id}")

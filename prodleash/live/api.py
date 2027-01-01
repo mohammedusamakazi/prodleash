@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -16,6 +16,18 @@ class ApiError(RuntimeError):
         self.status = status
 
 
+class TokenFile(httpx.Auth):
+    """Reads the token for every request: inside a cluster, Kubernetes replaces the file before it expires."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+
+    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response]:
+        token = self._path.read_text(encoding="utf-8").strip()
+        request.headers["Authorization"] = f"Bearer {token}"
+        yield request
+
+
 class KubeApi:
     def __init__(self, http: httpx.Client) -> None:
         self._http = http
@@ -25,14 +37,13 @@ class KubeApi:
     def connect(cls, url: str, ca_file: Path, token_file: Path) -> KubeApi:
         import ssl
 
-        headers = {"Authorization": f"Bearer {token_file.read_text(encoding='utf-8').strip()}"}
         context = ssl.create_default_context(cafile=str(ca_file))
-        return cls(httpx.Client(base_url=url, headers=headers, verify=context, timeout=10))
+        return cls(httpx.Client(base_url=url, auth=TokenFile(token_file), verify=context, timeout=10))
 
     def _send(self, method: str, path: str, **options: Any) -> dict[str, Any]:
         try:
             response = self._http.request(method, path, **options)
-        except httpx.HTTPError as error:
+        except (httpx.HTTPError, OSError) as error:  # OSError: the token file could not be read
             raise ApiError(0, f"cannot reach the cluster ({type(error).__name__})") from error
         if response.is_success:
             body: dict[str, Any] = response.json()

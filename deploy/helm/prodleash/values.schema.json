@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["targets", "secretName"],
+  "properties": {
+    "targets": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z0-9]([-a-z0-9]{0,38}[a-z0-9])?$": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["environment", "namespaces"],
+          "properties": {
+            "environment": {"enum": ["dev", "staging", "prod"]},
+            "namespaces": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"}
+            },
+            "unattended": {"type": "boolean"},
+            "soak_seconds": {"type": "integer", "minimum": 5, "maximum": 120},
+            "check_seconds": {"type": "integer", "minimum": 10, "maximum": 240},
+            "recreatable": {"type": "object", "additionalProperties": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "secretName": {"type": "string", "minLength": 1},
+    "oidc": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "issuer": {"type": "string", "pattern": "^(https://.+)?$"},
+        "clientId": {"type": "string"},
+        "publicUrl": {"type": "string", "pattern": "^(https://.+|http://localhost(:[0-9]+)?)?$"}
+      },
+      "if": {"properties": {"issuer": {"minLength": 1}}, "required": ["issuer"]},
+      "then": {"properties": {"clientId": {"minLength": 1}, "publicUrl": {"minLength": 1}}}
+    },
+    "ingress": {
+      "if": {"properties": {"enabled": {"const": true}}},
+      "then": {
+        "properties": {"host": {"minLength": 1}, "tlsSecretName": {"minLength": 1}}
+      }
+    }
+  }
+}

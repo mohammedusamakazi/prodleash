@@ -31,4 +31,12 @@ There is deliberately no tool to run a command, approve a change, read a secret 
 3. **Take the agent's other write access away.** ProdLeash can only guard what goes through it, plus namespaces under the
    [lock](approvals.md#the-lock).
 
+Without Python on the agent's machine, the same connection runs from the image. Use `docker` as the command, with these
+arguments, and the same `env`:
+
+```json
+"args": ["run", "-i", "--rm", "-e", "PRODLEASH_URL", "-e", "PRODLEASH_AGENT_TOKEN",
+         "ghcr.io/mohammedusamakazi/prodleash:0.2.0", "mcp"]
+```
+
 An agent that reads the cluster needs its own read-only account. ProdLeash does not provide one.

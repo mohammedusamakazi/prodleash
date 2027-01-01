@@ -1,0 +1,82 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prodleash-targets
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "prodleash.labels" . | nindent 4 }}
+data:
+  targets.yaml: |
+    {{- include "prodleash.targets" . | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prodleash
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "prodleash.labels" . | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: gateway}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prodleash-gateway
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "prodleash.labels" . | nindent 4 }}
+spec:
+  replicas: 1 # failed sign-ins are counted in memory
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: gateway}
+  template:
+    metadata:
+      labels:
+        {{- include "prodleash.labels" . | nindent 8 }}
+        app.kubernetes.io/component: gateway
+      annotations:
+        checksum/targets: {{ include "prodleash.targets" . | sha256sum }}
+    spec:
+      serviceAccountName: planner
+      securityContext: {{ include "prodleash.podSecurity" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: gateway
+          image: {{ include "prodleash.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - serve
+            - --host=0.0.0.0
+            - --targets=/etc/prodleash/targets/targets.yaml
+            - --access=/etc/prodleash/access/access.yaml
+            {{- if .Values.gateway.allowHttp }}
+            - --local
+            {{- end }}
+          env:
+            {{- include "prodleash.env" . | nindent 12 }}
+            - name: PRODLEASH_SESSION_SECRET
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: session-secret}}
+            {{- with .Values.oidc }}
+            {{- if .issuer }}
+            - {name: PRODLEASH_OIDC_ISSUER, value: {{ .issuer | quote }}}
+            - {name: PRODLEASH_OIDC_CLIENT_ID, value: {{ .clientId | quote }}}
+            - {name: PRODLEASH_OIDC_PUBLIC_URL, value: {{ .publicUrl | quote }}}
+            - name: PRODLEASH_OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: {{ $.Values.secretName }}, key: oidc-client-secret}}
+            {{- end }}
+            {{- end }}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5, timeoutSeconds: 6}
+          livenessProbe: {tcpSocket: {port: http}, initialDelaySeconds: 20}
+          securityContext: {{ include "prodleash.containerSecurity" . }}
+          resources: {{- toYaml .Values.gateway.resources | nindent 12 }}
+          volumeMounts:
+            - {name: targets, mountPath: /etc/prodleash/targets, readOnly: true}
+            - {name: access, mountPath: /etc/prodleash/access, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: targets, configMap: {name: prodleash-targets}}
+        - name: access
+          secret: {secretName: {{ .Values.secretName }}, items: [{key: access.yaml, path: access.yaml}]}
+        - {name: tmp, emptyDir: {}}

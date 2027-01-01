@@ -1,10 +1,11 @@
-"""Who may propose and who may approve. Agents have tokens, people have passwords; nobody has both."""
+"""Who may propose and who may approve. Agents have tokens; people have a password or a company account."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import time
@@ -28,7 +29,17 @@ class Agent(Strict):
 
 
 class Person(Strict):
-    password: str = Field(pattern=r"^scrypt\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$")
+    """Signs in in exactly one way, so that nobody keeps a password after moving to the company account."""
+
+    password: str | None = Field(default=None, pattern=r"^scrypt\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$")
+    email: str | None = Field(default=None, pattern=r"^[^@\s]+@[^@\s]+$")
+    subject: str | None = Field(default=None, min_length=1)  # the provider's own id for this person (`sub`)
+
+    @model_validator(mode="after")
+    def one_way_in(self) -> Person:
+        if sum(way is not None for way in (self.password, self.email, self.subject)) != 1:
+            raise ValueError("a person has either a password, an email or a subject")
+        return self
 
 
 class Access(Strict):
@@ -40,6 +51,10 @@ class Access(Strict):
         unknown = {a.owner for a in self.agents.values()} - set(self.people)
         if unknown:  # a misspelt owner would let the real one approve their own agent
             raise ValueError(f"agent owners who are not listed under people: {', '.join(sorted(unknown))}")
+        # One account is one person. Otherwise a single person could give both approvals.
+        accounts = [a for p in self.people.values() for a in (p.subject, p.email and p.email.lower()) if a]
+        if len(accounts) != len(set(accounts)):
+            raise ValueError("two people share one company account")
         return self
 
     def agent_for(self, token: str) -> str | None:
@@ -49,11 +64,12 @@ class Access(Strict):
 
     def password_ok(self, name: str, password: str) -> bool:
         person = self.people.get(name)
-        stored = person.password if person else _NOBODY  # takes the same time whether or not the name exists
+        stored = (person and person.password) or _NOBODY  # takes the same time whether or not the name exists
         _, salt, _ = stored.split("$")
         return (
             hmac.compare_digest(hash_password(password, base64.b64decode(salt)), stored)
             and person is not None
+            and person.password is not None
         )
 
 
@@ -92,6 +108,19 @@ class Sessions:
             return None
         name, _, expires = body.partition(".")
         return base64.urlsafe_b64decode(name).decode() if int(expires) > time.time() else None
+
+    def seal(self, values: list[str], seconds: int) -> str:
+        """Values for a cookie that this browser can carry but not change. They are not secret from it."""
+        text = json.dumps([int(time.time()) + seconds, *values])
+        body = base64.urlsafe_b64encode(text.encode()).decode()
+        return f"{body}.{self._sign('sealed', body)}"
+
+    def unseal(self, cookie: str) -> list[str] | None:
+        body, _, signature = cookie.rpartition(".")
+        if not body or not hmac.compare_digest(signature.encode(), self._sign("sealed", body).encode()):
+            return None
+        expires, *values = json.loads(base64.urlsafe_b64decode(body))
+        return values if expires > time.time() else None
 
     def form_token(self, cookie: str) -> str:
         return self._sign("form", cookie)

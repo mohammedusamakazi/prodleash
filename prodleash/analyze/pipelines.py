@@ -6,7 +6,8 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from prodleash.analyze.findings import Finding, by_use, unknowns
+from prodleash.analyze.contents import ALERT, DESTRUCTIVE_COMMAND
+from prodleash.analyze.findings import Finding, by_use, data_loss, unknowns
 from prodleash.change import Facts, OpenPullRequest, RerunJob
 from prodleash.impact import Impact
 
@@ -18,14 +19,14 @@ DEPLOYS = re.compile(r"\b(deploy|terraform apply|kubectl|helm (upgrade|install)|
 
 # One plain command per line, with a whole word that names a check. `make` and scripts run whatever their
 # target says, so they get no extra arguments. No shell syntax: ; & | < > ` $ or a line continuation.
-_NAMES = r"(tests?|unit|unit-tests?|lint|typecheck|check|vet)"
+_NAMES = r"(tests?|unit|unit-tests?|lint|build|typecheck|check|vet)"
 CHECK_COMMAND = re.compile(
     rf"(make|npm run|npm|yarn|pnpm|go|cargo) {_NAMES}"
     r"|(npx |poetry run |uv run |python -m )?(pytest|ruff check|mypy|eslint|tsc|vitest run|jest)( [\w./=:*-]+)*"
     r"|go (test|vet)( [\w./=-]+)*"
 )
 SETUP_COMMAND = re.compile(
-    r"npm ci|go mod download|pip install -r [\w./-]+|actions/(checkout|setup-[a-z]+)@[\w.]+"
+    r"npm ci|(npm|yarn|pnpm) audit|pip-audit|go mod download|pip install -r [\w./-]+|actions/(checkout|setup-[a-z]+)@[\w.]+"
 )
 
 TEST_PATH = re.compile(
@@ -50,6 +51,7 @@ DESELECTS = re.compile(
 DISABLES_JOB = re.compile(r"^\s*(-\s*)?if:\s*(\$\{\{\s*)?false\b")
 PINNED = re.compile(r"^\s*(?:-\s*)?uses:\s*([\w./-]+)@([0-9a-f]{40})\b")
 USES = re.compile(r"^\s*(?:-\s*)?uses:\s*([\w./-]+)@")
+NEXT = re.compile(r"^\s*(?:-\s*)?uses:\s*([\w./-]+)@v(\d+)\s*$")
 BUILD_FILE = re.compile(
     r"(^|/)((GNUm|M|m)akefile|package\.json|tox\.ini|noxfile\.py|Taskfile\.ya?ml|[jJ]ustfile|Rakefile|pom\.xml)$"
     r"|\.(mk|sh|bash|gradle|gradle\.kts)$"
@@ -58,7 +60,7 @@ BUILD_FILE = re.compile(
 CHECK_SETTINGS = re.compile(
     r"(^|/)(pytest\.ini|tox\.ini|noxfile\.py|\.coveragerc|mypy\.ini|\.?ruff\.toml|\.flake8|\.pylintrc|\.pre-commit-config\.yaml"
     r"|\.trivyignore[^/]*|\.gitleaks(ignore|\.toml)|\.golangci\.ya?ml|\.eslint[^/]*|eslint\.config\.\w+|tsconfig[^/]*\.json"
-    r"|(jest|vitest|playwright|cypress)\.config\.\w+|sonar-project\.properties|codecov\.ya?ml|\.codecov\.ya?ml)$"
+    r"|(jest|vitest|playwright|cypress)\.config\.\w+|dependabot\.ya?ml|renovate\.json5?|\.renovaterc[^/]*|sonar-project\.properties|codecov\.ya?ml|\.codecov\.ya?ml)$"
 )
 MIXED_SETTINGS = re.compile(r"(^|/)(pyproject\.toml|setup\.cfg|package\.json)$")
 # Lines in those mixed files that plainly are not about checks: a version, a dependency, a description.
@@ -82,6 +84,35 @@ IGNORES_FAILURE = re.compile(
 GATE = re.compile(
     r"trivy|gitleaks|codeql|snyk|semgrep|checkov|cosign verify|\b(test|pytest|lint|mypy|tsc)\b", re.I
 )
+IGNORE_LIST = re.compile(r"(^|/)(\.trivyignore[^/]*|\.gitleaksignore|\.snyk)$")
+NARROWS_TRIGGER = re.compile(r"^\s*(paths|paths-ignore|branches|branches-ignore|types):")
+TIME_LIMIT = re.compile(r"^\s*timeout-minutes:\s*\d+\s*$")
+APPLIES = re.compile(r"\b(terraform|tofu|terragrunt)\s.*\b(apply|destroy)\b|\bpulumi (up|destroy)\b", re.I)
+SIGN_IN = re.compile(
+    r"(login|auth|permission|role|scope|admin|token|signature|csrf)\w*_?required|(require|check|verify|ensure|validate)\w*"
+    r"(login|auth|permission|role|scope|admin|token|signature|csrf|jwt|user)|is_?authenticated|construct_event|authenticate\(|authorize\(",
+    re.I,
+)
+NO_VERIFY = re.compile(
+    r"verify\s*=\s*False|rejectUnauthorized:\s*false|InsecureSkipVerify:\s*true|CERT_NONE", re.I
+)
+OPENS_UP = re.compile(
+    r"allow_?origins?\W.*[\"']\*[\"']|Access-Control-Allow-Origin\W+\*|secure\s*[=:]\s*false|httponly\s*[=:]\s*false"
+    r"|\bmd5\b|DEBUG\s*=\s*True|csrf_exempt|permit_?all|allow_?any|\b(eval|exec)\(|\b(curl|wget)\b.*\|\s*(ba|z)?sh\b|git\+(https|ssh)://",
+    re.I,
+)
+# Files that describe infrastructure. Only lines that are plainly about size, version or text are harmless.
+INFRASTRUCTURE = re.compile(
+    r"\.(tf|tfvars|hcl|bicep)$|(^|/)(deploy|deployment|infra\w*|k8s|kubernetes|helm|charts?|manifests|ops|monitoring"
+    r"|terraform|config|environments?|argocd|gitops)/.*\.(ya?ml|json|toml|conf|env|properties|tpl)$"
+    r"|(^|/)((docker-)?compose[^/]*\.ya?ml|values[^/]*\.ya?ml|nginx[^/]*\.conf|\.env[^/]*)$"
+)
+HARMLESS_LINE = re.compile(
+    r"\s*(#.*|-?\s*(replicas|replicaCount|memory|cpu|minReplicas|maxReplicas|desired_(count|size|capacity)|memory_size|timeoutSeconds"
+    r"|periodSeconds|page_?size|log_?level|description|tag)\s*[:=]\s*[\"']?[\w. -]*[\"']?,?)?",
+    re.I,
+)
+KEPT_FOR = re.compile(r"(backup_retention\w*|retention\w*|deletion_protection)\W+(\w+)", re.I)
 GRANTS = re.compile(r"write-all|^\s*[a-z-]+:\s*write\b")
 UNTRUSTED = re.compile(r"pull_request_target|workflow_run")
 
@@ -96,8 +127,18 @@ def _rerun(job: dict[str, Any], facts: Facts) -> Iterator[Finding]:
     steps = "\n".join(map(str, job.get("steps") or []))
     if PUBLISHES.search(steps):
         yield Finding(Impact.I3, f"{name}: publishes something that cannot be taken back")
+    if DESTRUCTIVE_COMMAND.search(steps) and (loss := data_loss(facts, f"{name} runs a destructive command")):
+        yield loss
+    if APPLIES.search(steps):
+        yield Finding(
+            Impact.I3, f"{name}: applies infrastructure code, and what it would change now is not known"
+        )
     if MIGRATES.search(steps):
         yield Finding(Impact.I3, f"{name}: runs a database migration, which may not be safe to repeat")
+    if (job.get("environment") or DEPLOYS.search(steps)) and not all(
+        DEPLOYS.search(str(step)) or _is_check(str(step)) for step in job["steps"]
+    ):
+        yield Finding(Impact.I3, f"{name}: what it does to a live environment cannot be seen from its steps")
     if job.get("environment") or DEPLOYS.search(steps):
         yield by_use(facts, f"{name} acts on a live environment")
     elif not steps or not all(_is_check(str(step)) for step in job["steps"]):
@@ -137,10 +178,33 @@ def _pull_request(files: tuple[dict[str, Any], ...]) -> Iterator[Finding]:
         yield from _check_settings(path, diff, added, removed)
         if _count(SUPPRESSES, added) > _count(SUPPRESSES, removed):
             yield Finding(Impact.I3, f"{path}: switches a check off for some lines")
+        if _count(OPENS_UP, added) > _count(OPENS_UP, removed):
+            yield Finding(Impact.I3, f"{path}: loosens a security setting")
+        yield from _infrastructure(path, added, removed)
+        if IGNORE_LIST.search(path) and any(x.strip() and not x.strip().startswith("#") for x in added):
+            yield Finding(Impact.I4, f"{path}: a security scan ignores a finding")
+        if _count(SIGN_IN, removed) > _count(SIGN_IN, added) or _count(NO_VERIFY, added):
+            yield Finding(Impact.I3, f"{path}: may remove a check on who is asking")
         if "Dockerfile" in path and _count(ROOT_USER, added):
             yield Finding(Impact.I3, f"{path}: runs the service as root")
         if REVIEW_RULES.search(path) and (added or removed):
             yield Finding(Impact.I4 if removed else Impact.I3, f"{path}: changes who must review")
+
+
+def _infrastructure(path: str, added: list[str], removed: list[str]) -> Iterator[Finding]:
+    """Code that becomes live settings once it is merged."""
+    if set(ALERT.findall("\n".join(removed))) - set(ALERT.findall("\n".join(added))):
+        yield Finding(Impact.I4, f"{path}: removes an alert")
+    if not INFRASTRUCTURE.search(path):
+        return
+    old = {m[1]: m[2] for line in removed for m in KEPT_FOR.finditer(line)}
+    new = {m[1]: m[2] for line in added for m in KEPT_FOR.finditer(line)}
+    for key, value in old.items():
+        now = new.get(key, "0")
+        if value == "true" != now or (value.isdigit() and (not now.isdigit() or int(now) < int(value))):
+            yield Finding(Impact.I4, f"{path}: weakens {key}")
+    if not all(HARMLESS_LINE.fullmatch(line) for line in [*added, *removed]):
+        yield Finding(Impact.I3, f"{path}: changes infrastructure in a way that no rule recognises")
 
 
 GUARDS = (TEST_PATH, WORKFLOW_PATH, REVIEW_RULES, BUILD_FILE, CHECK_SETTINGS, MIXED_SETTINGS)
@@ -194,11 +258,20 @@ def _check_settings(path: str, diff: list[str], added: list[str], removed: list[
         yield Finding(Impact.I3, f"{path}: changes how checks are run, in a way that no rule recognises")
 
 
+def _is_newer(new: re.Match[str], removed: list[str]) -> bool:
+    """The same action from GitHub itself, one version tag for a later one."""
+    old = [m for line in removed if (m := NEXT.match(line)) and m[1] == new[1]]
+    return new[1].startswith("actions/") and len(old) == 1 and int(old[0][2]) < int(new[2])
+
+
 def _workflow(path: str, added: list[str], removed: list[str]) -> Iterator[Finding]:
     added = [line for line in added if line.strip() and not line.strip().startswith("#")]
     pinned = {m[1] for line in added if (m := PINNED.match(line))}
-    removed = [line for line in removed if not ((m := USES.match(line)) and m[1] in pinned)]
-    added = [line for line in added if not PINNED.match(line)]
+    newer = {m[1] for line in added if (m := NEXT.match(line)) and _is_newer(m, removed)}
+    added = [line for line in added if not ((m := NEXT.match(line)) and m[1] in newer)]
+    removed = [line for line in removed if not ((m := USES.match(line)) and m[1] in pinned | newer)]
+    added = [line for line in added if not PINNED.match(line) and not TIME_LIMIT.match(line)]
+    removed = [line for line in removed if not TIME_LIMIT.match(line)]
     found = []
     if _count(IGNORES_FAILURE, added) > _count(IGNORES_FAILURE, removed):
         found.append(Finding(Impact.I4, f"{path}: a failing step would no longer fail the build"))
@@ -206,6 +279,8 @@ def _workflow(path: str, added: list[str], removed: list[str]) -> Iterator[Findi
         found.append(Finding(Impact.I4, f"{path}: a job or step would never run"))
     if _count(DESELECTS, added) > _count(DESELECTS, removed):
         found.append(Finding(Impact.I4, f"{path}: leaves some tests out"))
+    if _count(NARROWS_TRIGGER, added):
+        found.append(Finding(Impact.I4, f"{path}: may stop running on some changes"))
     if _count(GATE, removed) > _count(GATE, added):
         found.append(Finding(Impact.I4, f"{path}: removes a test or security check"))
     if _count(GRANTS, added) > _count(GRANTS, removed):

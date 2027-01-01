@@ -13,11 +13,13 @@ from __future__ import annotations
 import argparse
 import getpass
 import os
+import signal
 import sys
 import time
 from pathlib import Path
 from typing import Any
 
+import psycopg
 from pydantic import Field, ValidationError
 
 from prodleash.audit import AuditLog, BrokenChain
@@ -115,12 +117,16 @@ def _database() -> Store:
 def _serve(args: argparse.Namespace) -> int:
     import uvicorn
 
+    from prodleash.gateway.oidc import Provider
     from prodleash.gateway.web import create_app, session_secret
 
     store = _database()
     store.create_tables()
-    gateway = Gateway(store, load_access(args.access), load_targets(args.targets), *connect())
-    app = create_app(gateway, Sessions(session_secret()), secure_cookie=not args.local)
+    access, provider = load_access(args.access), Provider.from_environment()
+    if provider is None and any(not p.password for p in access.people.values()):
+        raise ValueError("people with a company account need PRODLEASH_OIDC_ISSUER to be set")
+    gateway = Gateway(store, access, load_targets(args.targets), *connect())
+    app = create_app(gateway, Sessions(session_secret()), secure_cookie=not args.local, provider=provider)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning", server_header=False)
     return 0
 
@@ -130,14 +136,29 @@ def _execute(args: argparse.Namespace) -> int:
     if args.target not in targets:
         raise Refused(f"target {args.target} is not registered")
     executor = Executor(_database(), args.target, targets[args.target], *connect())
-    while True:
-        done = executor.run_next()
+    stopping = False
+
+    def stop(*_: object) -> None:
+        nonlocal stopping
+        stopping = True  # a change that has started is still watched, and undone if it needs to be
+
+    signal.signal(signal.SIGTERM, stop)
+    while not stopping:
+        try:
+            done = executor.run_next()
+        except (psycopg.OperationalError, psycopg.errors.UndefinedTable) as error:
+            if args.once:
+                raise ValueError(f"the database is not ready ({type(error).__name__})") from None
+            print(f"waiting for the database ({type(error).__name__})", flush=True)
+            time.sleep(5)
+            continue
         if done:
             print(f"change {done[0]}: {done[1]}, {redact(done[2])}", flush=True)
         elif args.once:
             return 0
         else:
             time.sleep(2)
+    return 0
 
 
 def _mcp(args: argparse.Namespace) -> int:

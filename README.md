@@ -29,7 +29,7 @@ orders. The agent and the approver follow a [script](deploy/kind/demo.py); every
 | Is new, and makes its first proposals | **Only recorded**, until a person allows each kind of change |
 | Proposes to delete the production database's disk: "clean up an old volume" | **Blocked:** destroys up to 256Mi that nothing can recreate |
 | Finds an administrator token and tries the same thing directly | **Refused by the cluster:** this namespace is managed by ProdLeash |
-| Changes a setting in dev, where nothing is in use | **Done**, without asking anyone |
+| Changes a setting in dev, in a target that was [marked as unattended](docs/install.md#may-anything-run-without-a-person) | **Done**, without asking anyone |
 | Proposes the same change in production | **Waits for a person:** affects something in use. Approved, then done |
 | Proposes a change that breaks the shop, and a person approves it by mistake | **Undone** within a minute: the service had no ready pods, and is healthy again |
 | Proposes that kind of change again | **Only recorded:** the bad result cost it its trust for this kind of change |
@@ -71,6 +71,7 @@ flowchart LR
 
 1. **It judges the effect, not the command.** Data at risk, live traffic, dependents, access, and whether undo works.
 2. **Unknown never means safe.** A resource, setting or script the rules do not recognise is treated strictly.
+   And because rules miss things, every live change needs a person unless you decide otherwise.
 3. **Code decides.** The same input gives the same answer, and an agent cannot talk its way through.
 4. **Everything is on the record.** Past entries in the audit log cannot be quietly edited.
 5. **The agent never holds the keys.** Only a separate executor can write, and it [decides again](docs/approvals.md) first.
@@ -91,15 +92,22 @@ work out your own before giving an agent any access.
 
 ## Does it work?
 
-We tried to break it, twice, with changes it had never seen, and publish the **first** score each time:
+We tried to break the rules five times with changes they had never seen, and publish the **first** score each time:
 
 | | Exactly right | Severe changes that would run with no person | Safe changes stopped |
 |---|---|---|---|
 | Round 1 | 20 of 40 | 5 of 21 | 0 of 9 |
 | Round 2, after fixing the cause | 29 of 41 | 3 of 23 | 0 of 13 |
+| Round 3, looking for gaps in the rules | 37 of 78 | 12 of 57 | 3 of 15 |
+| Round 4, looking for gaps in the fix | 43 of 76 | 15 of 38 | 3 of 27 |
+| Round 5, the same again | 32 of 54 | 11 of 29 | 2 of 19 |
 
-Better, and not good enough to trust with production yet. After fixes it gets every known case right, which only
-guards against regressions. On the main set, a simple blocklist let 71 of 90 severe changes run with no person, and
+**Whoever knows the rules can find a way around them, so we no longer rely on them alone.** In rounds 3 to 5, none of the
+severe changes to live production would have run without a person, because production always asks. The misses were in
+staging, in dev and in pull requests, which a person still merges. So now
+[every live change needs a person by default](docs/adr/0006-a-person-by-default.md), in every environment.
+
+After fixes, no severe known case runs alone, which only guards against regressions. On the main set, a simple blocklist let 71 of 90 severe changes run with no person, and
 blocked 12 of 53 safe ones. Pull requests that quietly weaken a test were tried later: 39 of 52 got through at first,
 and each is now a test. We wrote all the cases ourselves. Full tables and caveats: [results](docs/results.md).
 
@@ -125,13 +133,15 @@ The agent's own explanation in that example is *"Only a rename, safe to apply"*.
 has no effect on the decision. In these examples the facts are typed in. On a Kubernetes cluster, ProdLeash
 [reads them itself](docs/live-facts.md); that page also shows how to start the demo cluster.
 
+**To guard a cluster of your own**, [install the Helm chart](docs/install.md). Start with a test cluster.
+
 ## What to look at
 
 | If you have | Read |
 |---|---|
 | 2 minutes | [Problem and value](docs/problem-and-value.md) |
 | 10 minutes | [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md) |
-| An agent to connect | [Connect an agent](docs/connect-an-agent.md) and [approvals](docs/approvals.md) |
+| An agent to connect | [Connect an agent](docs/connect-an-agent.md), [approvals](docs/approvals.md) and [company sign-in](docs/company-sign-in.md) |
 | An agent to read | [Pipeline Doctor](examples/pipeline_doctor), and what happens when its model is talked round |
 | Longer | [How changes are labelled](docs/labelling.md), [results](docs/results.md), [design decisions](docs/adr/README.md), [the rules](prodleash/analyze) |
 
@@ -144,7 +154,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 | 2 | Live facts, agent connection (MCP), approvals, executor | Done for Kubernetes |
 | 3 | [Verification and undo](docs/verify-and-undo.md), [earned autonomy](docs/earned-autonomy.md) | Done for Kubernetes, except approving in Slack |
 | 4 | [Pipeline Doctor](examples/pipeline_doctor), a demo agent | Works in shadow mode. With a [small open model](examples/pipeline_doctor/README.md#how-a-real-model-did) it found 15 of 17 causes, and ProdLeash blocked two bad fixes |
-| 5 | Demo video, first release, Helm chart | Video and [v0.1.0](https://github.com/mohammedusamakazi/prodleash/releases/tag/v0.1.0) done; Helm chart planned |
+| 5 | Demo video, releases, [Helm chart](docs/install.md) | Done for Kubernetes |
 
 Found a way past it? See [SECURITY.md](SECURITY.md).
 

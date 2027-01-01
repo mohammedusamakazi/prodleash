@@ -23,7 +23,7 @@ from tests.test_live import EDIT, SHOP, Cluster, cluster, create, deployment, ob
 __all__ = ["cluster"]  # the fixture
 
 URL = os.environ.get("PRODLEASH_DATABASE_URL", "")
-TARGETS = {"shop": SHOP, "dev": Target(environment=Environment.DEV, namespaces=("dev",))}
+TARGETS = {"shop": SHOP, "dev": Target(environment=Environment.DEV, namespaces=("dev",), unattended=True)}
 TOKENS = {"doctor": "token-of-the-doctor", "other": "token-of-the-other"}
 AGENTS = {
     name: {
@@ -243,6 +243,22 @@ def test_two_executors_do_not_run_the_same_change(desk: Desk) -> None:
     assert len(desk.cluster.writes) == 1
 
 
+def test_even_a_harmless_change_in_dev_waits_for_a_person_by_default(desk: Desk) -> None:
+    careful = TARGETS["dev"].model_copy(update={"unattended": False})
+    body = {**EDIT, "name": "quiet", "namespace": "dev", "target": "dev"}
+    desk.cluster.objects.append(service("quiet", "dev"))
+    desk.cluster.rates["quiet"] = 0
+    change = desk.propose(**body)  # the gateway believes that dev is unattended
+    assert change["status"] == "ready"
+    executor = Executor(desk.store, "dev", careful, *desk.cluster.clients())
+    done = executor.run_next()
+    assert done and done[1] == "void" and "needs 1 approvals" in done[2]
+
+    strict = Gateway(desk.store, ACCESS, {**TARGETS, "dev": careful}, *desk.cluster.clients())
+    row = strict.propose("doctor", {"api_version": "v1", **body})
+    assert row["status"] == "waiting" and "every change to dev needs a person" in row["shown"]["reasons"]
+
+
 def test_an_executor_only_takes_its_own_target(desk: Desk) -> None:
     change = desk.propose(**EDIT)
     desk.answer("asha", change["id"])
@@ -284,7 +300,8 @@ def test_many_small_changes_bring_in_a_person(desk: Desk) -> None:
     desk.cluster.objects += [obj("ConfigMap", f"c{i}", "dev", data={}) for i in range(8)]
 
     def small(i: int) -> str:
-        body = {"operation": "patch", "kind": "ConfigMap", "name": f"c{i}", "patch": {"data": {"A": "b"}}}
+        patch = {"data": {"WORKERS": "2"}}
+        body = {"operation": "patch", "kind": "ConfigMap", "name": f"c{i}", "patch": patch}
         return str(desk.propose(target="dev", **{**body, "namespace": "dev"})["status"])
 
     with ThreadPoolExecutor(8) as pool:

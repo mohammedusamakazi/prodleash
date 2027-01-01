@@ -1,0 +1,12 @@
+ProdLeash now guards: {{ range $name, $target := .Values.targets }}{{ $name }} ({{ $target.environment }}) {{ end }}
+No other service account can write to these namespaces any more.
+
+Open the approvals page:
+{{- if .Values.ingress.enabled }}
+  https://{{ .Values.ingress.host }}
+{{- else }}
+  kubectl port-forward -n {{ .Release.Namespace }} service/prodleash 8080:80
+  then http://localhost:8080
+{{- end }}
+
+Connect an agent: https://github.com/mohammedusamakazi/prodleash/blob/main/docs/connect-an-agent.md

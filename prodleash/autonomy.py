@@ -19,8 +19,10 @@ class Level(IntEnum):
     ALONE = 2  # what the table sends to one person may run without one, below the ceiling
 
 
-def outcome_for(level: Level, impact: Impact, env: Environment) -> Outcome:
+def outcome_for(level: Level, impact: Impact, env: Environment, unattended: bool) -> Outcome:
     usual = required_outcome(impact, env)
+    if usual is Outcome.ALLOW and impact > Impact.I0 and not unattended:
+        usual = Outcome.ASK_ONE
     if level is Level.ALONE and usual is Outcome.ASK_ONE and not is_dangerous(impact, env):
         return Outcome.ALLOW
     return usual
