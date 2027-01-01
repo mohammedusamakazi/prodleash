@@ -39,6 +39,29 @@ def test_ordinary_code_is_accepted(example: dict[str, Any]) -> None:
     check_code(files(example), AWS)
 
 
+@pytest.mark.parametrize(
+    "code",
+    [
+        'resource "aws_sqs_queue" "q" { dynamic = 1 }',
+        'resource "aws_sqs_queue" "q" { dynamic = [1] }',
+        'resource "aws_sqs_queue" { name = "q" }',
+        'terraform { required_providers = "x" }',
+        "terraform { required_providers = [1] }",
+        "terraform { backend = 1 }",
+        'terraform { backend = ["s3"] }',
+        'provider = "aws"',
+        "provider { region = 1 }",
+        "module { source = 1 }",
+        'module "m" { source = ["./m"] }',
+        "data {}",
+        "terraform = [1]",
+    ],
+)
+def test_code_of_an_unexpected_form_never_stops_the_planner(code: str) -> None:
+    with contextlib.suppress(Refused):  # refused, or left to OpenTofu, but no other error
+        check_code({"main.tf": code.encode()}, AWS)
+
+
 def test_too_much_code_is_refused() -> None:
     with pytest.raises(Refused, match="too large"):
         check_code({"main.tf": b"#" * (MAX_BYTES + 1)}, AWS)

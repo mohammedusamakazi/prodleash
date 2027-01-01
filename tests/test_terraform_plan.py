@@ -148,6 +148,16 @@ def test_a_new_name_that_deletes_the_database_is_blocked(cloud: CloudDesk) -> No
     assert ">DELETE<" in page and "aws_db_instance.orders" in page and "<button" not in page
 
 
+def test_a_change_of_an_output_is_shown(cloud: CloudDesk) -> None:
+    outputs = {"address": {"actions": ["update"], "after": "x"}, "same": {"actions": ["no-op"], "after": "y"}}
+    cloud.box.plan = shown(output_changes=outputs)
+    cloud.box.more = {"changes": True}
+    change = cloud.ask()
+    assert cloud.plan()[0] == "waiting"
+    page = cloud.page(change["id"])
+    assert "output.address" in page and "output.same" not in page
+
+
 def test_connections_are_shown_and_do_not_change_the_decision(cloud: CloudDesk) -> None:
     outcomes = set()
     for connections, text in ((12, "up to 12 connections"), (0, "up to 0"), (None, "not measured")):

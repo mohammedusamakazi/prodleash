@@ -46,6 +46,18 @@ PLUGIN_FUNCTION = re.compile(rf"\bprovider{GAP}::", re.S)
 
 def check_code(files: Files, providers: tuple[str, ...]) -> None:
     """Returns if the code may be planned. `providers` are names such as hashicorp/aws."""
+    try:
+        _check(files, providers)
+    except (
+        AttributeError,
+        KeyError,
+        TypeError,
+        RecursionError,
+    ) as error:  # a block where a value belongs, ...
+        raise Refused(f"the code has an unexpected form ({type(error).__name__})") from None
+
+
+def _check(files: Files, providers: tuple[str, ...]) -> None:
     if len(files) > MAX_FILES or sum(map(len, files.values())) > MAX_BYTES:
         raise Refused("the folder is too large to check")
     for path in files:
