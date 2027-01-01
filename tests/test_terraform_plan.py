@@ -8,6 +8,7 @@ import httpx
 import psycopg
 import pytest
 
+from prodleash.gateway.service import NotAllowed
 from prodleash.impact import Environment
 from prodleash.live.plan import Refused
 from prodleash.policy import POLICY_VERSION
@@ -127,7 +128,9 @@ def test_a_larger_server_waits_for_a_person(cloud: CloudDesk) -> None:
     change = cloud.ask()
     assert change["status"] == "planning"
     assert "being checked and planned" in cloud.page(change["id"])
-    assert cloud.answer("asha", change["id"]) == 409, "nothing can be approved before there is a plan"
+    seal = cloud.sql("select seal from changes")[0][0]
+    with pytest.raises(NotAllowed):  # there is no plan yet, so there is nothing to approve
+        cloud.gateway.answer(change["id"], "asha", seal, True)
     assert cloud.plan()[0] == "waiting"
     assert cloud.box.asked == ["/plan", "/forget"], "the plan is not kept"
     assert cloud.box.sent["lock"] is False and cloud.box.sent["state"] == {"bucket": "b"}
