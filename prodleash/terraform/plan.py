@@ -23,6 +23,8 @@ from prodleash.terraform.code import DATA, Files, check_code
 
 MAX_RESOURCES, MAX_LINES = 100, 400  # an approver has to be able to read it
 LATER = "(known after apply)"
+# Read-only settings that move by themselves, like a clock. With them, no two plans would ever be the same.
+CLOCKS = {"aws_db_instance": "latest_restorable_time"}
 Fetch = Callable[[TerraformTarget, str], Files]
 WORDS = {
     ("create",): "create", ("update",): "change", ("delete",): "DELETE", ("forget",): "let go of",
@@ -121,7 +123,8 @@ def read_plan(shown: dict[str, Any]) -> TerraformChange:
         raise Refused("the plan is not complete, or has an unknown format")
     _second_look((shown.get("configuration") or {}).get("root_module") or {})
     live = [
-        {k: item[k] for k in ("address", "type", "change", "previous_address", "deposed") if k in item}
+        {k: item[k] for k in ("address", "type", "previous_address", "deposed") if k in item}
+        | {"change": _without_clock(item)}
         for item in shown.get("resource_changes") or []
         if item["change"]["actions"] not in (["no-op"], ["read"])
     ]
@@ -132,6 +135,14 @@ def read_plan(shown: dict[str, Any]) -> TerraformChange:
     if len(live) > MAX_RESOURCES:
         raise Refused(f"the plan changes {len(live)} resources, more than a person can check; split it up")
     return TerraformChange(resource_changes=tuple(live))
+
+
+def _without_clock(item: dict[str, Any]) -> dict[str, Any]:
+    clock = CLOCKS.get(item["type"])
+    return {
+        side: {k: v for k, v in value.items() if k != clock} if isinstance(value, dict) else value
+        for side, value in item["change"].items()
+    }
 
 
 def _check_paths(item: dict[str, Any]) -> None:
