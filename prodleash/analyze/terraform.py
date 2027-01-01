@@ -21,6 +21,7 @@ STORES_DATA = {
 SAFETY_CONTROLS = {
     "aws_cloudtrail", "aws_backup_plan", "aws_backup_selection", "aws_backup_vault",
     "aws_backup_vault_lock_configuration", "aws_guardduty_detector", "aws_config_configuration_recorder",
+    "aws_config_configuration_recorder_status",
     "aws_config_config_rule", "aws_securityhub_account", "aws_s3_bucket_versioning",
     "aws_s3_bucket_object_lock_configuration", "aws_s3_bucket_replication_configuration", "aws_flow_log", "aws_dlm_lifecycle_policy",
 }  # fmt: skip
@@ -63,6 +64,14 @@ UNDERSTOOD = {
     "instance_class", "instance_type", "node_type", "multi_az", "num_cache_clusters", "description", "tags",
     "tags_all", "apply_immediately", "performance_insights_enabled", "read_capacity", "write_capacity",
 }  # fmt: skip
+# On ordinary types, these only matter to whoever uses the resource.
+USE_ONLY = {
+    "desired_count", "desired_capacity", "min_size", "max_size", "scaling_config", "memory_size", "timeout",
+    "reserved_concurrent_executions", "image_id", "latest_version", "dashboard_body", "records", "alias",
+    "weight", "port", "protocol", "health_check", "deregistration_delay", "default_action", "internal",
+    "map_public_ip_on_launch", "gateway_id", "nat_gateway_id", "ingress", "egress", "version", "rule",
+    "enable_deletion_protection", *("role", "role_arn", "task_role_arn", "execution_role_arn", "node_role_arn"),
+}  # fmt: skip
 KNOWN = STORES_DATA | SAFETY_CONTROLS | ALARMS | GRANTS_ACCESS | RESTRICTS_ACCESS | ORDINARY
 
 # Settings whose value matters whenever it changes: (path, was it weakened?)
@@ -75,6 +84,12 @@ def _turned_off(before: Any, after: Any) -> bool:
 
 def _lowered(before: Any, after: Any) -> bool:
     return isinstance(before, int | float) and (after is None or after < before)
+
+
+def _out_of_reach(before: Any, after: Any) -> bool:
+    """Ten times further away in either direction. Smaller steps may be tuning, and are left to people."""
+    numbers = isinstance(before, int | float) and isinstance(after, int | float)
+    return numbers and before != 0 and not 0.1 < after / before < 10
 
 
 PROTECTIONS: tuple[tuple[tuple[str, ...], Weakened, str], ...] = (
@@ -127,7 +142,7 @@ def _resource(resource: dict[str, Any], facts: Facts) -> Iterator[Finding]:
         if changed and changed <= {"tags", "tags_all"}:
             yield Finding(Impact.I1, f"{name}: only tags change")
             return
-        if kind in SENSITIVE and (unclear := sorted(changed - UNDERSTOOD)):
+        if unclear := sorted(changed - (UNDERSTOOD if kind in SENSITIVE else UNDERSTOOD | USE_ONLY)):
             yield Finding(Impact.I3, f"{name}: no rule covers the setting {', '.join(unclear)}")
     if "delete" not in actions or "create" in actions:
         yield from _settings(name, kind, before, after, facts)
@@ -188,6 +203,17 @@ def _settings(
             before.get("actions_enabled", True), after.get("actions_enabled", True)
         ):
             yield Finding(Impact.I4, f"{name}: the alarm no longer tells anyone")
+        if kind in SAFETY_CONTROLS and any(
+            _turned_off(before.get(k), after.get(k)) for k in ("enable", "enabled", "is_enabled")
+        ):
+            yield Finding(Impact.I4, f"{name}: the safety control is switched off")
+        if kind in ALARMS and _out_of_reach(before.get("threshold"), after.get("threshold")):
+            yield Finding(Impact.I4, f"{name}: the alarm's limit moves out of reach")
+        kept = "message_retention_seconds"
+        if _lowered(before.get(kept), after.get(kept)) and (
+            loss := data_loss(facts, f"{name} keeps messages for less time")
+        ):
+            yield loss
         if any(_turned_off(before.get(k), after.get(k)) for k in ACCESS_OFF):
             yield Finding(Impact.I3, f"{name}: removes a block on public access")
         if after.get("publicly_accessible") and not before.get("publicly_accessible"):

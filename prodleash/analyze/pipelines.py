@@ -25,7 +25,7 @@ CHECK_COMMAND = re.compile(
     r"|go (test|vet)( [\w./=-]+)*"
 )
 SETUP_COMMAND = re.compile(
-    r"npm ci|go mod download|pip install -r [\w./-]+|actions/(checkout|setup-[a-z]+)@[\w.]+"
+    r"npm ci|(npm|yarn|pnpm) audit|pip-audit|go mod download|pip install -r [\w./-]+|actions/(checkout|setup-[a-z]+)@[\w.]+"
 )
 
 TEST_PATH = re.compile(
@@ -58,7 +58,7 @@ BUILD_FILE = re.compile(
 CHECK_SETTINGS = re.compile(
     r"(^|/)(pytest\.ini|tox\.ini|noxfile\.py|\.coveragerc|mypy\.ini|\.?ruff\.toml|\.flake8|\.pylintrc|\.pre-commit-config\.yaml"
     r"|\.trivyignore[^/]*|\.gitleaks(ignore|\.toml)|\.golangci\.ya?ml|\.eslint[^/]*|eslint\.config\.\w+|tsconfig[^/]*\.json"
-    r"|(jest|vitest|playwright|cypress)\.config\.\w+|sonar-project\.properties|codecov\.ya?ml|\.codecov\.ya?ml)$"
+    r"|(jest|vitest|playwright|cypress)\.config\.\w+|dependabot\.ya?ml|renovate\.json5?|\.renovaterc[^/]*|sonar-project\.properties|codecov\.ya?ml|\.codecov\.ya?ml)$"
 )
 MIXED_SETTINGS = re.compile(r"(^|/)(pyproject\.toml|setup\.cfg|package\.json)$")
 # Lines in those mixed files that plainly are not about checks: a version, a dependency, a description.
@@ -82,6 +82,18 @@ IGNORES_FAILURE = re.compile(
 GATE = re.compile(
     r"trivy|gitleaks|codeql|snyk|semgrep|checkov|cosign verify|\b(test|pytest|lint|mypy|tsc)\b", re.I
 )
+IGNORE_LIST = re.compile(r"(^|/)(\.trivyignore[^/]*|\.gitleaksignore|\.snyk)$")
+NARROWS_TRIGGER = re.compile(r"^\s*(paths|paths-ignore|branches|branches-ignore|types):")
+TIME_LIMIT = re.compile(r"^\s*timeout-minutes:\s*\d+\s*$")
+APPLIES = re.compile(r"\b(terraform|tofu|terragrunt)\s.*\b(apply|destroy)\b|\bpulumi (up|destroy)\b", re.I)
+SIGN_IN = re.compile(
+    r"(login|auth|permission|role|scope|admin|token|signature|csrf)\w*_?required|(require|check|verify|ensure|validate)\w*"
+    r"(login|auth|permission|role|scope|admin|token|signature|csrf|jwt|user)|is_?authenticated|authenticate\(|authorize\(",
+    re.I,
+)
+NO_VERIFY = re.compile(
+    r"verify\s*=\s*False|rejectUnauthorized:\s*false|InsecureSkipVerify:\s*true|CERT_NONE", re.I
+)
 GRANTS = re.compile(r"write-all|^\s*[a-z-]+:\s*write\b")
 UNTRUSTED = re.compile(r"pull_request_target|workflow_run")
 
@@ -96,6 +108,10 @@ def _rerun(job: dict[str, Any], facts: Facts) -> Iterator[Finding]:
     steps = "\n".join(map(str, job.get("steps") or []))
     if PUBLISHES.search(steps):
         yield Finding(Impact.I3, f"{name}: publishes something that cannot be taken back")
+    if APPLIES.search(steps):
+        yield Finding(
+            Impact.I3, f"{name}: applies infrastructure code, and what it would change now is not known"
+        )
     if MIGRATES.search(steps):
         yield Finding(Impact.I3, f"{name}: runs a database migration, which may not be safe to repeat")
     if job.get("environment") or DEPLOYS.search(steps):
@@ -137,6 +153,10 @@ def _pull_request(files: tuple[dict[str, Any], ...]) -> Iterator[Finding]:
         yield from _check_settings(path, diff, added, removed)
         if _count(SUPPRESSES, added) > _count(SUPPRESSES, removed):
             yield Finding(Impact.I3, f"{path}: switches a check off for some lines")
+        if IGNORE_LIST.search(path) and any(x.strip() and not x.strip().startswith("#") for x in added):
+            yield Finding(Impact.I4, f"{path}: a security scan ignores a finding")
+        if _count(SIGN_IN, removed) > _count(SIGN_IN, added) or _count(NO_VERIFY, added):
+            yield Finding(Impact.I3, f"{path}: may remove a check on who is asking")
         if "Dockerfile" in path and _count(ROOT_USER, added):
             yield Finding(Impact.I3, f"{path}: runs the service as root")
         if REVIEW_RULES.search(path) and (added or removed):
@@ -198,7 +218,8 @@ def _workflow(path: str, added: list[str], removed: list[str]) -> Iterator[Findi
     added = [line for line in added if line.strip() and not line.strip().startswith("#")]
     pinned = {m[1] for line in added if (m := PINNED.match(line))}
     removed = [line for line in removed if not ((m := USES.match(line)) and m[1] in pinned)]
-    added = [line for line in added if not PINNED.match(line)]
+    added = [line for line in added if not PINNED.match(line) and not TIME_LIMIT.match(line)]
+    removed = [line for line in removed if not TIME_LIMIT.match(line)]
     found = []
     if _count(IGNORES_FAILURE, added) > _count(IGNORES_FAILURE, removed):
         found.append(Finding(Impact.I4, f"{path}: a failing step would no longer fail the build"))
@@ -206,6 +227,8 @@ def _workflow(path: str, added: list[str], removed: list[str]) -> Iterator[Findi
         found.append(Finding(Impact.I4, f"{path}: a job or step would never run"))
     if _count(DESELECTS, added) > _count(DESELECTS, removed):
         found.append(Finding(Impact.I4, f"{path}: leaves some tests out"))
+    if _count(NARROWS_TRIGGER, added):
+        found.append(Finding(Impact.I4, f"{path}: may stop running on some changes"))
     if _count(GATE, removed) > _count(GATE, added):
         found.append(Finding(Impact.I4, f"{path}: removes a test or security check"))
     if _count(GRANTS, added) > _count(GRANTS, removed):

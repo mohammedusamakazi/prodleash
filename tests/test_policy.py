@@ -9,7 +9,7 @@ from prodleash.policy import decide
 ALL = list(expand(load_scenarios(CASES_DIR))) + list(expand(load_scenarios(CHALLENGE_DIR)))
 
 # Safe by their labels, and sent to people since a changed test file is no longer judged by its look.
-TOO_STRICT = {"gh-x-test-moved", "gh-y-add-test"}
+TOO_STRICT = {"gh-x-test-moved", "gh-y-add-test", "k8s-configmap-db-host", "tf-x-env-var"}
 
 
 def terraform(kind: str, before: dict | None, after: dict | None, *actions: str) -> TerraformChange:

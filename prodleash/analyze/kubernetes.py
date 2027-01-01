@@ -7,6 +7,13 @@ from collections.abc import Iterator
 from typing import Any
 
 from prodleash.analyze.access import role_widened
+from prodleash.analyze.contents import (
+    ALERT,
+    DESTRUCTIVE_COMMAND,
+    makes_backups,
+    pods_changed,
+    settings_changed,
+)
 from prodleash.analyze.findings import Finding, by_use, data_loss, dig, unknowns
 from prodleash.change import Facts, KubernetesChange
 from prodleash.impact import Impact
@@ -58,10 +65,13 @@ UNDERSTOOD = {
     "CronJob": {"suspend", "schedule"},
     "Service": {"type", "selector", "ports"},
     "Application": {"syncPolicy"},
-}
-DESTRUCTIVE_COMMAND = re.compile(
-    r"\b(drop\s+(table|database|schema)|truncate|delete\s+from|rm\s+-[a-z]*r|mkfs|dropdb)", re.I
-)
+    "HorizontalPodAutoscaler": {"minReplicas", "maxReplicas", "metrics", "behavior"},
+    "PodDisruptionBudget": {"minAvailable", "maxUnavailable"},
+    **dict.fromkeys(("Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Rollout"), {
+        "replicas", "template", "strategy", "updateStrategy", "minReadySeconds", "revisionHistoryLimit",
+        "progressDeadlineSeconds", "paused", "persistentVolumeClaimRetentionPolicy",
+    }),
+}  # fmt: skip
 PUBLIC_SERVICE = {"LoadBalancer", "NodePort"}
 ENFORCING = {"Deny", "Enforce", "enforce"}
 
@@ -87,6 +97,11 @@ def findings(change: KubernetesChange, facts: Facts) -> list[Finding]:
         found = list(_created(name, kind, after))
     else:
         found = list(_patched(name, kind, change.object, before, after))
+        if kind in POD_OWNERS:
+            backup = _is_backup(change.object, before)
+            found += pods_changed(name, before, after, facts, backup)
+        if kind == "ConfigMap":
+            found += settings_changed(name, _data(before), _data(after), facts)
         if kind in POD_OWNERS and _only_annotations(before, after):
             untouched = Finding(Impact.I1, f"{name}: only its own annotations change; pods are untouched")
             return [untouched, *unknowns(facts)]
@@ -95,7 +110,13 @@ def findings(change: KubernetesChange, facts: Facts) -> list[Finding]:
     return [*found, by_use(facts, name), *unknowns(facts)]
 
 
-def _is_backup(obj: dict[str, Any]) -> bool:
+def _data(obj: dict[str, Any]) -> dict[str, str]:
+    return {str(k): str(v) for part in ("data", "binaryData") for k, v in (obj.get(part) or {}).items()}
+
+
+def _is_backup(obj: dict[str, Any], before: dict[str, Any]) -> bool:
+    if makes_backups(before):
+        return True
     words = [str(obj.get("name", "")), *map(str, (obj.get("labels") or {}).values())]
     return any(re.search(r"backup|snapshot|\bdump\b", w, re.I) for w in words)
 
@@ -109,8 +130,10 @@ def _deleted(
     drops_volumes = dig(before, "spec", "persistentVolumeClaimRetentionPolicy", "whenDeleted") == "Delete"
     if (kind in CARRIES_DATA or prunes or drops_volumes) and (loss := data_loss(facts, f"{name} is deleted")):
         yield loss
-    if kind in SAFETY_CONTROLS or (kind == "CronJob" and _is_backup(obj)):
+    if kind in SAFETY_CONTROLS or (kind == "CronJob" and _is_backup(obj, before)):
         yield Finding(Impact.I4, f"{name}: a safety control is deleted")
+    if kind == "ConfigMap" and any(ALERT.search(text) for text in _data(before).values()):
+        yield Finding(Impact.I4, f"{name}: its alerts are deleted")
     if kind in RESTRICTS_ACCESS:
         yield Finding(Impact.I3, f"{name}: an access restriction is deleted")
     if kind == "Secret":
@@ -124,6 +147,8 @@ def _created(name: str, kind: str, after: dict[str, Any]) -> Iterator[Finding]:
         yield Finding(Impact.I3, f"{name}: may expose something outside the cluster")
     if kind in RESTRICTS_ACCESS and any(rule == {} for rule in dig(after, "spec", "ingress") or []):
         yield Finding(Impact.I3, f"{name}: allows traffic from everywhere")
+    if kind in ("Job", "CronJob"):
+        yield Finding(Impact.I3, f"{name}: runs to completion, and what it did may not be undoable")
     if kind in POD_OWNERS and (_secrets(after) or _service_account(after) - {"default"}):
         yield Finding(Impact.I3, f"{name}: something new runs with existing secrets or an existing account")
     if kind in POD_OWNERS and (risky := _node_access(after)):
@@ -148,7 +173,7 @@ def _patched(
             yield Finding(Impact.I4, f"{name}: how long backups are kept changes")
         else:
             yield Finding(Impact.I3, f"{name}: the effect on backups cannot be established")
-    if kind == "CronJob" and _is_backup(obj):
+    if kind == "CronJob" and _is_backup(obj, before):
         if new.get("suspend") and not old.get("suspend"):
             yield Finding(Impact.I4, f"{name}: backups stop running")
         if old.get("schedule") != new.get("schedule"):
