@@ -1,0 +1,54 @@
+# Real OpenTofu, Terraform and AWS provider against a stand-in for AWS. No cloud account, and no credentials.
+name: terraform
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stand-in:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [tofu, terraform]
+    env:
+      PRODLEASH_TEST_AWS: http://127.0.0.1:5000
+      PRODLEASH_TEST_TOOL: ${{ matrix.tool }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read versions
+        run: grep -E '^[A-Z_]+=' versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install the tools and start the stand-in
+        run: |
+          pip install -q -r requirements-dev.txt & pip=$!
+          docker run -d --name moto -p 127.0.0.1:5000:5000 "$MOTO_IMAGE"
+          mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/opentofu/opentofu/releases/download/v$TOFU_VERSION/tofu_${TOFU_VERSION}_linux_amd64.zip"
+          curl -fsSLO "https://github.com/opentofu/opentofu/releases/download/v$TOFU_VERSION/tofu_${TOFU_VERSION}_SHA256SUMS"
+          curl -fsSLO "https://releases.hashicorp.com/terraform/$TERRAFORM_VERSION/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          curl -fsSLO "https://releases.hashicorp.com/terraform/$TERRAFORM_VERSION/terraform_${TERRAFORM_VERSION}_SHA256SUMS"
+          sha256sum --check --ignore-missing --strict ./*_SHA256SUMS
+          unzip -qo "tofu_${TOFU_VERSION}_linux_amd64.zip" tofu -d bin
+          unzip -qo "terraform_${TERRAFORM_VERSION}_linux_amd64.zip" terraform -d bin
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          wait $pip
+      - name: What ProdLeash relies on
+        run: pytest tests/terraform_live/test_stand_in.py -v --durations=0
+      - name: Diagnostics on failure
+        if: failure()
+        run: docker logs moto 2>&1 | tail -40
