@@ -14,6 +14,12 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{ dict "targets" .Values.targets | toYaml }}
 {{- end }}
 
+{{- define "prodleash.sandboxImage" -}}
+{{- with .Values.terraform.sandbox.image -}}
+{{ .repository }}{{ if .digest }}@{{ .digest }}{{ else }}:{{ .tag | default (printf "%s-sandbox" $.Chart.AppVersion) }}{{ end }}
+{{- end -}}
+{{- end }}
+
 {{/* What the gateway and the executors share. */}}
 {{- define "prodleash.env" -}}
 - {name: PRODLEASH_KUBE_URL, value: "https://kubernetes.default.svc"}

@@ -17,14 +17,19 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
+
+import botocore.session  # type: ignore[import-untyped]
+from botocore.config import Config  # type: ignore[import-untyped]
 
 WORK = Path(os.environ.get("PRODLEASH_WORK", "/work"))
 PLAN_SECONDS, APPLY_SECONDS = 600, 2400
 KEPT = re.compile(r"(AWS_\w+|PATH|TF_CLI_CONFIG_FILE|SSL_CERT_FILE|HTTPS_PROXY|NO_PROXY)")
 SAVED = "the.plan"
+MAX_DATABASES = 10
 current: tuple[str, Path] | None = None  # the newest plan, which is the only one that can be applied
 
 
@@ -78,7 +83,36 @@ def plan(request: dict[str, Any]) -> dict[str, Any]:
         folder, "plan", "-input=false", "-no-color", "-detailed-exitcode", lock, f"-out={SAVED}", fine=(0, 2)
     )
     _, shown = tofu(folder, "show", "-json", "-no-color", SAVED)
-    return {"id": name, "changes": code == 2, "plan": json.loads(shown)}
+    found = json.loads(shown)
+    return {"id": name, "changes": code == 2, "plan": found, "connections": connections(found)}
+
+
+def connections(shown: dict[str, Any]) -> dict[str, int | None]:
+    """The most connections each changed database had lately. None: not measured."""
+    found: dict[str, int | None] = {}
+    for item in shown.get("resource_changes") or []:
+        before = item["change"]["before"]
+        if item["type"] == "aws_db_instance" and before and item["change"]["actions"] != ["no-op"]:
+            found[item["address"]] = _connections(before) if len(found) < MAX_DATABASES else None
+    return found
+
+
+def _connections(database: dict[str, Any]) -> int | None:
+    now = datetime.now(UTC)
+    try:
+        client = botocore.session.get_session().create_client(
+            "cloudwatch",
+            region_name=database["arn"].split(":")[3],
+            config=Config(connect_timeout=5, read_timeout=5, retries={"total_max_attempts": 2}),
+        )
+        points = client.get_metric_statistics(
+            Namespace="AWS/RDS", MetricName="DatabaseConnections", Statistics=["Maximum"],
+            Dimensions=[{"Name": "DBInstanceIdentifier", "Value": database["identifier"]}],
+            StartTime=now - timedelta(minutes=15), EndTime=now, Period=900,
+        )["Datapoints"]  # fmt: skip
+        return int(max(p["Maximum"] for p in points)) if points else None
+    except Exception:  # a missing figure must not stop the plan; it is shown as not measured
+        return None
 
 
 def apply(request: dict[str, Any]) -> dict[str, Any]:

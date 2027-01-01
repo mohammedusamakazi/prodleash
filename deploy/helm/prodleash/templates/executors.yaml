@@ -1,4 +1,5 @@
 {{- range $name, $target := .Values.targets }}
+{{- if $target.namespaces }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -36,4 +37,5 @@ spec:
           resources: {{- toYaml $.Values.executor.resources | nindent 12 }}
           volumeMounts: [{name: targets, mountPath: /etc/prodleash/targets, readOnly: true}]
       volumes: [{name: targets, configMap: {name: prodleash-targets}}]
+{{- end }}
 {{- end }}

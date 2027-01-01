@@ -1,0 +1,114 @@
+# For each Terraform target, a planner that can read the cloud and an executor that can change it. Each has a sandbox
+# beside it, which runs OpenTofu. Only the sandbox gets the cloud credentials, and it gets nothing else.
+# They talk over a socket in a volume that only these two containers share. None of them can use the Kubernetes API.
+{{- $any := false }}
+{{- range $name, $target := .Values.targets }}
+{{- if $target.terraform }}
+{{- $any = true }}
+{{- $access := get $.Values.terraform.access $name | default dict }}
+{{- range $part := list "plan" "apply" }}
+{{- $full := printf "prodleash-%s-%s" (ternary "planner" "executor" (eq $part "plan")) $name }}
+{{- $role := get $access (printf "%sRole" $part) }}
+{{- $secret := get $access (printf "%sSecret" $part) }}
+{{- if not (or $role $secret) }}{{ fail (printf "terraform.access.%s needs %sRole or %sSecret" $name $part $part) }}{{ end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $full }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "prodleash.labels" $ | nindent 4 }}
+  {{- with $role }}
+  annotations: {eks.amazonaws.com/role-arn: {{ . | quote }}}
+  {{- end }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "prodleash.labels" $ | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ $.Release.Name }}, app.kubernetes.io/component: terraform-{{ $part }}-{{ $name }}}
+  template:
+    metadata:
+      labels:
+        {{- include "prodleash.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: terraform-{{ $part }}-{{ $name }}
+        prodleash/terraform: "true"
+      annotations:
+        checksum/targets: {{ include "prodleash.targets" $ | sha256sum }}
+    spec:
+      serviceAccountName: {{ $full }}
+      securityContext: {{ include "prodleash.podSecurity" $ }}
+      # An executor that is told to stop first finishes the change it is applying. That can take long.
+      terminationGracePeriodSeconds: {{ ternary 1800 5400 (eq $part "plan") }}
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ ternary "planner" "executor" (eq $part "plan") }}
+          image: {{ include "prodleash.image" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args: [{{ ternary "plan-terraform" "execute" (eq $part "plan") }}, --target={{ $name }}, --targets=/etc/prodleash/targets/targets.yaml]
+          env:
+            - name: PRODLEASH_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: {{ $.Values.secretName }}, key: database-url}}
+            {{- with $access.gitSecret }}
+            - name: PRODLEASH_GIT_TOKEN
+              valueFrom: {secretKeyRef: {name: {{ . }}, key: token}}
+            {{- end }}
+            {{- if $.Values.terraform.gitCaSecret }}
+            - {name: GIT_SSL_CAINFO, value: /etc/prodleash/git/ca.crt}
+            {{- end }}
+          securityContext: {{ include "prodleash.containerSecurity" $ }}
+          resources: {{- toYaml $.Values.executor.resources | nindent 12 }}
+          volumeMounts:
+            - {name: targets, mountPath: /etc/prodleash/targets, readOnly: true}
+            - {name: socket, mountPath: /run/sandbox}
+            - {name: tmp, mountPath: /tmp}
+            {{- if $.Values.terraform.gitCaSecret }}
+            - {name: git-ca, mountPath: /etc/prodleash/git, readOnly: true}
+            {{- end }}
+        - name: sandbox
+          image: {{ include "prodleash.sandboxImage" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          {{- with $secret }}
+          envFrom: [{secretRef: {name: {{ . }}}}]
+          {{- end }}
+          securityContext: {{ include "prodleash.containerSecurity" $ }}
+          resources: {{- toYaml $.Values.terraform.sandbox.resources | nindent 12 }}
+          volumeMounts:
+            - {name: socket, mountPath: /run/sandbox}
+            - {name: work, mountPath: /work}
+      volumes:
+        - {name: targets, configMap: {name: prodleash-targets}}
+        - {name: socket, emptyDir: {medium: Memory, sizeLimit: 1Mi}}
+        - {name: work, emptyDir: {medium: Memory, sizeLimit: 512Mi}} # plans hold secrets, so they never reach a disk
+        - {name: tmp, emptyDir: {sizeLimit: 2Gi}} # the repository, while it is read
+        {{- if $.Values.terraform.gitCaSecret }}
+        - {name: git-ca, secret: {secretName: {{ $.Values.terraform.gitCaSecret }}, items: [{key: ca.crt, path: ca.crt}]}}
+        {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if $any }}
+---
+# Nobody may connect to them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prodleash-terraform
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "prodleash.labels" . | nindent 4 }}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, prodleash/terraform: "true"}}
+  policyTypes: [Ingress{{ if .Values.terraform.egress }}, Egress{{ end }}]
+  {{- with .Values.terraform.egress }}
+  egress: {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

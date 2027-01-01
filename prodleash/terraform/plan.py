@@ -90,6 +90,7 @@ class Planned:
     change: TerraformChange
     hash: str
     decision: Decision
+    connections: dict[str, int | None]  # shown to the approver; the rules do not use it
 
 
 def make_plan(commit: str, target: Target, sandbox: Sandbox, fetch: Fetch, lock: bool) -> Planned:
@@ -111,6 +112,7 @@ def make_plan(commit: str, target: Target, sandbox: Sandbox, fetch: Fetch, lock:
         change=change,
         hash=plan_hash(commit, change, outputs),
         decision=decide(change, facts, target.environment),
+        connections=dict(answer.get("connections") or {}),
     )
 
 
@@ -179,6 +181,7 @@ def shown(proposal: TerraformProposal, planned: Planned, reasons: list[str]) -> 
                     for item in planned.change.resource_changes
                 ],
                 "left_out": left_out,
+                "connections": [[k, v] for k, v in planned.connections.items()],
             }
         )
     )

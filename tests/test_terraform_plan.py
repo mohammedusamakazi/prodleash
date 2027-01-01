@@ -56,6 +56,7 @@ class Box:
         self.asked: list[str] = []
         self.sent: dict[str, Any] = {}
         self.error = ""
+        self.more: dict[str, Any] = {}
         self.applied: dict[str, Any] = {"problem": "", "left": False}
 
     def answer(self, request: httpx.Request) -> httpx.Response:
@@ -65,7 +66,7 @@ class Box:
             if self.error:
                 return httpx.Response(422, json={"error": self.error})
             changes = bool(self.plan["resource_changes"])
-            return httpx.Response(200, json={"id": "1", "changes": changes, "plan": self.plan})
+            return httpx.Response(200, json={"id": "1", "changes": changes, "plan": self.plan, **self.more})
         return httpx.Response(200, json=self.applied if request.url.path == "/apply" else {})
 
     @property
@@ -145,6 +146,18 @@ def test_a_new_name_that_deletes_the_database_is_blocked(cloud: CloudDesk) -> No
     assert cloud.plan()[0] == "blocked"
     page = cloud.page(change["id"])
     assert ">DELETE<" in page and "aws_db_instance.orders" in page and "<button" not in page
+
+
+def test_connections_are_shown_and_do_not_change_the_decision(cloud: CloudDesk) -> None:
+    outcomes = set()
+    for connections, text in ((12, "up to 12 connections"), (0, "up to 0"), (None, "not measured")):
+        cloud.box.more = {"connections": {"aws_db_instance.orders": connections}}
+        change = cloud.ask()
+        cloud.plan()
+        assert text in cloud.page(change["id"])
+        outcomes.add(cloud.sql("select impact, outcome from changes where id = %s", change["id"])[0])
+        cloud.answer("asha", change["id"], "reject")
+    assert len(outcomes) == 1
 
 
 def test_even_a_harmless_change_in_development_needs_a_person(cloud: CloudDesk) -> None:

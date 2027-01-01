@@ -24,6 +24,10 @@
 <div class="scroll"><table>
 {% for what, address in c.shown.resources %}<tr><td{% if "DELETE" in what %} class="stop"{% endif %}>{{ what }}</td><td class="value">{{ address }}</td></tr>
 {% endfor %}</table></div>{% endif %}
+{% if c.shown.connections %}<h2>Facts ProdLeash measured</h2>
+<div class="scroll"><dl>
+{% for address, n in c.shown.connections %}<dt>{{ address }}</dt><dd>{% if n is none %}connections not measured{% else %}up to {{ n }} connections in the last 15 minutes{% endif %}</dd>
+{% endfor %}</dl></div>{% endif %}
 {% else %}<h2>Facts read from the live system</h2>
 <div class="box"><dl>
 {% for name, value in c.shown.facts.items() %}

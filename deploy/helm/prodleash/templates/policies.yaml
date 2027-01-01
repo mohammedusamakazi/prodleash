@@ -33,6 +33,7 @@ metadata:
 spec:
   policyName: prodleash-planner-dry-run-only
   validationActions: [Deny]
+{{- if $owners }}
 ---
 # The lock. In the targets' namespaces, no service account may write except that target's executor and Kubernetes
 # itself. An agent that finds a powerful token still cannot use it here. People are not affected.
@@ -76,3 +77,4 @@ metadata:
 spec:
   policyName: prodleash-lock
   validationActions: [Deny]
+{{- end }}

@@ -1,6 +1,7 @@
 # One account per target. Each can write only to its own namespaces. In production, deleting a volume claim is always
 # blocked, so that account does not get the permission either.
 {{- range $name, $target := .Values.targets }}
+{{- if $target.namespaces }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -39,5 +40,6 @@ metadata:
   labels: {{- include "prodleash.labels" $ | nindent 4 }}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: prodleash-executor}
 subjects: [{kind: ServiceAccount, name: executor-{{ $name }}, namespace: {{ $.Release.Namespace }}}]
+{{- end }}
 {{- end }}
 {{- end }}

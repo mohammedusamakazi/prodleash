@@ -12,7 +12,7 @@ from prodleash.targets import Target, TerraformTarget
 from prodleash.terraform.code import Files
 from prodleash.terraform.plan import Sandbox, SandboxFailed, make_plan
 from tests.terraform_live.boxes import IMAGE, STATE, run_sandbox
-from tests.terraform_live.cloud import SHOP, URL, Folder, start
+from tests.terraform_live.cloud import SHOP, URL, Folder, report_connections, start
 
 pytestmark = pytest.mark.skipif(not (URL and IMAGE), reason="needs the sandbox image and a stand-in for AWS")
 TARGET = Target(
@@ -29,6 +29,7 @@ def reader(tmp_path_factory: pytest.TempPathFactory) -> Sandbox:
     folder.plan(writer)
     done = folder.apply(writer)
     assert done.returncode == 0, done.stderr
+    report_connections(writer, 12)
     return run_sandbox("reader", reads, tmp_path_factory.mktemp("r") / "socket")
 
 
@@ -45,6 +46,7 @@ def test_a_larger_server(reader: Sandbox) -> None:
     code = edited("db.t3.medium", "db.t3.large")
     first, second = (make_plan("a" * 40, TARGET, reader, lambda t, c: code, lock=False) for _ in range(2))
     assert first.changes and first.decision.impact < Impact.I4 and first.decision.outcome is not Outcome.BLOCK
+    assert first.connections == {"aws_db_instance.orders": 12}
     assert first.hash == second.hash, "the same change has the same hash"
     other = make_plan("a" * 40, TARGET, reader, lambda t, c: edited("= 90", "= 91"), lock=False)
     assert other.hash != first.hash

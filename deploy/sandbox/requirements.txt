@@ -1,0 +1,2 @@
+# Besides OpenTofu, the sandbox only needs to ask AWS for the connections of a database.
+botocore==1.45.11

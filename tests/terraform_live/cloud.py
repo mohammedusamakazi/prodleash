@@ -22,6 +22,7 @@ READS = [
     "s3:GetObject",
     "s3:ListBucket",
     "sts:Get*",
+    "cloudwatch:GetMetricStatistics",
 ]
 
 
@@ -107,6 +108,12 @@ class Folder:
 
     def apply(self, keys: Keys) -> subprocess.CompletedProcess[str]:
         return self.run(keys, "apply", "-input=false", "plan")
+
+
+def report_connections(keys: Keys, number: int) -> None:
+    """What AWS measures by itself, the stand-in has to be told."""
+    aws(keys, "cloudwatch", "put-metric-data", "--namespace=AWS/RDS", "--metric-name=DatabaseConnections",
+        "--dimensions=DBInstanceIdentifier=orders", f"--value={number}")  # fmt: skip
 
 
 def database(keys: Keys) -> dict[str, Any]:

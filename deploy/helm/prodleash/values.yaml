@@ -12,6 +12,32 @@ targets: {}
 #    namespaces: [shop-dev]
 #    unattended: false        # true lets changes that the rules call harmless run with no person, never in production
 
+#  shop-cloud:                # Terraform code instead of namespaces, see docs/terraform.md
+#    environment: prod
+#    terraform:
+#      repo: https://github.com/your-company/infrastructure.git
+#      branch: main
+#      folder: shop
+#      state: {bucket: your-state, key: shop, region: eu-central-1, use_lockfile: "true"}
+
+# For Terraform targets. The credentials for planning must only be able to read, those for applying can write.
+terraform:
+  access: {}
+  #  shop-cloud:
+  #    planRole: arn:aws:iam::123456789012:role/prodleash-plan    # on EKS, or planSecret: a Secret with AWS_... keys
+  #    applyRole: arn:aws:iam::123456789012:role/prodleash-apply  # on EKS, or applySecret
+  #    gitSecret: infrastructure-read  # a Secret with the key token, for a private repository
+  gitCaSecret: "" # a Secret with the key ca.crt, if your git server has a certificate of your own
+  egress: [] # NetworkPolicy rules. Set them to your database, git server, DNS and cloud; empty: everything
+  sandbox:
+    image:
+      repository: ghcr.io/mohammedusamakazi/prodleash
+      tag: "" # empty: the version of this chart with -sandbox
+      digest: ""
+    resources:
+      requests: {cpu: 100m, memory: 512Mi}
+      limits: {memory: 2Gi}
+
 # An existing Secret in the same namespace, with the keys access.yaml, database-url and session-secret.
 secretName: prodleash
 

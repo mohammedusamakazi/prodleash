@@ -100,3 +100,66 @@ jobs:
           kubectl describe pods -n prodleash | tail -80
           for d in $(kubectl get deployments -n prodleash -o name); do echo "== $d"; kubectl logs -n prodleash "$d" --tail=40; done
           kubectl get events -A --sort-by=.lastTimestamp | tail -30
+
+  # The same chart with a Terraform target, on a cluster of its own. The cloud is a stand-in for AWS.
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      IMAGE: ghcr.io/mohammedusamakazi/prodleash:ci
+      SANDBOX: ghcr.io/mohammedusamakazi/prodleash:ci-sandbox
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read versions
+        run: grep -E '^[A-Z_]+=' versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: ${{ env.KUBECTL_VERSION }}
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Check the chart
+        run: |
+          helm lint --strict deploy/helm/prodleash -f config/targets.cloud.yaml
+          refused() { if helm template x deploy/helm/prodleash "$@" >/dev/null 2>&1; then echo "accepted: $*"; exit 1; fi; }
+          # Not without credentials, not with a password in the address, and not as a cluster target at the same time.
+          refused -f config/targets.cloud.yaml --set terraform.access=null
+          refused -f config/targets.cloud.yaml --set targets.shop-cloud.terraform.repo=https://user:secret@example.com/x.git
+          refused -f config/targets.cloud.yaml --set 'targets.shop-cloud.namespaces={a}'
+          helm template x deploy/helm/prodleash -f config/targets.cloud.yaml -f config/targets.kind.yaml > both.yaml
+          [ "$(grep -c '^kind: Deployment' both.yaml)" = 5 ]
+      - name: Build the images and start the cluster
+        run: |
+          pip install -q -r requirements-dev.txt & pip=$!
+          docker build -q --build-arg PYTHON_IMAGE="$PYTHON_IMAGE" -t "$IMAGE" . & build=$!
+          docker build -q --build-arg PYTHON_IMAGE="$PYTHON_IMAGE" --build-arg TOFU_VERSION="$TOFU_VERSION" \
+            --build-arg AWS_PROVIDER_VERSION="$AWS_PROVIDER_VERSION" -t "$SANDBOX" -f deploy/sandbox/Dockerfile . & sandbox=$!
+          curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          sudo install kind /usr/local/bin/kind
+          kind create cluster --image "$KIND_NODE_IMAGE" --wait 120s
+          wait $pip; wait $build; wait $sandbox
+          kind load docker-image "$IMAGE" "$SANDBOX"
+          docker create --name copy "$SANDBOX" && mkdir -p "$RUNNER_TEMP/bin"
+          docker cp copy:/usr/local/bin/tofu "$RUNNER_TEMP/bin/tofu"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install ProdLeash, and play the Terraform demo against it
+        run: python deploy/kind/terraform_demo.py --image "$IMAGE" --set image.tag=ci --set terraform.sandbox.image.tag=ci-sandbox
+      - name: Scan the sandbox image
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: ${{ env.SANDBOX }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get all -A
+          kubectl describe pods -n prodleash | tail -80
+          for d in $(kubectl get deployments -n prodleash -o name); do echo "== $d"; kubectl logs -n prodleash "$d" --all-containers --tail=40; done
+          kubectl get events -A --sort-by=.lastTimestamp | tail -30
