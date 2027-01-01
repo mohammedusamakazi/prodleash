@@ -70,7 +70,7 @@ USE_ONLY = {
     "reserved_concurrent_executions", "image_id", "latest_version", "dashboard_body", "records", "alias",
     "weight", "port", "protocol", "health_check", "deregistration_delay", "default_action", "internal",
     "map_public_ip_on_launch", "gateway_id", "nat_gateway_id", "ingress", "egress", "version", "rule",
-    "enable_deletion_protection", *("role", "role_arn", "task_role_arn", "execution_role_arn", "node_role_arn"),
+    "enable_deletion_protection", "idle_timeout", *("role", "role_arn", "task_role_arn", "execution_role_arn", "node_role_arn"),
 }  # fmt: skip
 KNOWN = STORES_DATA | SAFETY_CONTROLS | ALARMS | GRANTS_ACCESS | RESTRICTS_ACCESS | ORDINARY
 
@@ -209,6 +209,11 @@ def _settings(
             yield Finding(Impact.I4, f"{name}: the safety control is switched off")
         if kind in ALARMS and _out_of_reach(before.get("threshold"), after.get("threshold")):
             yield Finding(Impact.I4, f"{name}: the alarm's limit moves out of reach")
+        if kind == "aws_sns_topic_subscription" and before.get("endpoint") != after.get("endpoint"):
+            yield Finding(Impact.I4, f"{name}: these messages go to somebody else")
+        quiet = ("treat_missing_data", "comparison_operator", "metric_name", "namespace", "dimensions")
+        if kind in ALARMS and any(before.get(k) != after.get(k) for k in quiet):
+            yield Finding(Impact.I4, f"{name}: what the alarm reacts to changes")
         kept = "message_retention_seconds"
         if _lowered(before.get(kept), after.get(kept)) and (
             loss := data_loss(facts, f"{name} keeps messages for less time")

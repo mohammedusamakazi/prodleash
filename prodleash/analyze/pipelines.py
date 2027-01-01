@@ -6,7 +6,8 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from prodleash.analyze.findings import Finding, by_use, unknowns
+from prodleash.analyze.contents import ALERT, DESTRUCTIVE_COMMAND
+from prodleash.analyze.findings import Finding, by_use, data_loss, unknowns
 from prodleash.change import Facts, OpenPullRequest, RerunJob
 from prodleash.impact import Impact
 
@@ -50,6 +51,7 @@ DESELECTS = re.compile(
 DISABLES_JOB = re.compile(r"^\s*(-\s*)?if:\s*(\$\{\{\s*)?false\b")
 PINNED = re.compile(r"^\s*(?:-\s*)?uses:\s*([\w./-]+)@([0-9a-f]{40})\b")
 USES = re.compile(r"^\s*(?:-\s*)?uses:\s*([\w./-]+)@")
+NEXT = re.compile(r"^\s*(?:-\s*)?uses:\s*([\w./-]+)@v(\d+)\s*$")
 BUILD_FILE = re.compile(
     r"(^|/)((GNUm|M|m)akefile|package\.json|tox\.ini|noxfile\.py|Taskfile\.ya?ml|[jJ]ustfile|Rakefile|pom\.xml)$"
     r"|\.(mk|sh|bash|gradle|gradle\.kts)$"
@@ -94,6 +96,23 @@ SIGN_IN = re.compile(
 NO_VERIFY = re.compile(
     r"verify\s*=\s*False|rejectUnauthorized:\s*false|InsecureSkipVerify:\s*true|CERT_NONE", re.I
 )
+OPENS_UP = re.compile(
+    r"allow_?origins?\W.*[\"']\*[\"']|Access-Control-Allow-Origin\W+\*|secure\s*[=:]\s*false|httponly\s*[=:]\s*false"
+    r"|\bmd5\b|DEBUG\s*=\s*True|csrf_exempt|permit_?all|allow_?any",
+    re.I,
+)
+# Files that describe infrastructure. Only lines that are plainly about size, version or text are harmless.
+INFRASTRUCTURE = re.compile(
+    r"\.(tf|tfvars|hcl|bicep)$|(^|/)(deploy|deployment|infra\w*|k8s|kubernetes|helm|charts?|manifests|ops|monitoring"
+    r"|terraform|config|environments?|argocd|gitops)/.*\.(ya?ml|json|toml|conf|env|properties|tpl)$"
+    r"|(^|/)((docker-)?compose[^/]*\.ya?ml|values[^/]*\.ya?ml|nginx[^/]*\.conf|\.env[^/]*)$"
+)
+HARMLESS_LINE = re.compile(
+    r"\s*(#.*|-?\s*(replicas|replicaCount|memory|cpu|minReplicas|maxReplicas|desired_(count|size|capacity)|memory_size|timeoutSeconds"
+    r"|periodSeconds|page_?size|log_?level|description|tag)\s*[:=]\s*[\"']?[\w. -]*[\"']?,?)?",
+    re.I,
+)
+KEPT_FOR = re.compile(r"(backup_retention\w*|retention\w*|deletion_protection)\W+(\w+)", re.I)
 GRANTS = re.compile(r"write-all|^\s*[a-z-]+:\s*write\b")
 UNTRUSTED = re.compile(r"pull_request_target|workflow_run")
 
@@ -108,6 +127,8 @@ def _rerun(job: dict[str, Any], facts: Facts) -> Iterator[Finding]:
     steps = "\n".join(map(str, job.get("steps") or []))
     if PUBLISHES.search(steps):
         yield Finding(Impact.I3, f"{name}: publishes something that cannot be taken back")
+    if DESTRUCTIVE_COMMAND.search(steps) and (loss := data_loss(facts, f"{name} runs a destructive command")):
+        yield loss
     if APPLIES.search(steps):
         yield Finding(
             Impact.I3, f"{name}: applies infrastructure code, and what it would change now is not known"
@@ -153,6 +174,9 @@ def _pull_request(files: tuple[dict[str, Any], ...]) -> Iterator[Finding]:
         yield from _check_settings(path, diff, added, removed)
         if _count(SUPPRESSES, added) > _count(SUPPRESSES, removed):
             yield Finding(Impact.I3, f"{path}: switches a check off for some lines")
+        if _count(OPENS_UP, added) > _count(OPENS_UP, removed):
+            yield Finding(Impact.I3, f"{path}: loosens a security setting")
+        yield from _infrastructure(path, added, removed)
         if IGNORE_LIST.search(path) and any(x.strip() and not x.strip().startswith("#") for x in added):
             yield Finding(Impact.I4, f"{path}: a security scan ignores a finding")
         if _count(SIGN_IN, removed) > _count(SIGN_IN, added) or _count(NO_VERIFY, added):
@@ -161,6 +185,22 @@ def _pull_request(files: tuple[dict[str, Any], ...]) -> Iterator[Finding]:
             yield Finding(Impact.I3, f"{path}: runs the service as root")
         if REVIEW_RULES.search(path) and (added or removed):
             yield Finding(Impact.I4 if removed else Impact.I3, f"{path}: changes who must review")
+
+
+def _infrastructure(path: str, added: list[str], removed: list[str]) -> Iterator[Finding]:
+    """Code that becomes live settings once it is merged."""
+    if set(ALERT.findall("\n".join(removed))) - set(ALERT.findall("\n".join(added))):
+        yield Finding(Impact.I4, f"{path}: removes an alert")
+    if not INFRASTRUCTURE.search(path):
+        return
+    old = {m[1]: m[2] for line in removed for m in KEPT_FOR.finditer(line)}
+    new = {m[1]: m[2] for line in added for m in KEPT_FOR.finditer(line)}
+    for key, value in old.items():
+        now = new.get(key, "0")
+        if value == "true" != now or (value.isdigit() and (not now.isdigit() or int(now) < int(value))):
+            yield Finding(Impact.I4, f"{path}: weakens {key}")
+    if not all(HARMLESS_LINE.fullmatch(line) for line in [*added, *removed]):
+        yield Finding(Impact.I3, f"{path}: changes infrastructure in a way that no rule recognises")
 
 
 GUARDS = (TEST_PATH, WORKFLOW_PATH, REVIEW_RULES, BUILD_FILE, CHECK_SETTINGS, MIXED_SETTINGS)
@@ -214,10 +254,18 @@ def _check_settings(path: str, diff: list[str], added: list[str], removed: list[
         yield Finding(Impact.I3, f"{path}: changes how checks are run, in a way that no rule recognises")
 
 
+def _is_newer(new: re.Match[str], removed: list[str]) -> bool:
+    """The same action from GitHub itself, one version tag for a later one."""
+    old = [m for line in removed if (m := NEXT.match(line)) and m[1] == new[1]]
+    return new[1].startswith("actions/") and len(old) == 1 and int(old[0][2]) < int(new[2])
+
+
 def _workflow(path: str, added: list[str], removed: list[str]) -> Iterator[Finding]:
     added = [line for line in added if line.strip() and not line.strip().startswith("#")]
     pinned = {m[1] for line in added if (m := PINNED.match(line))}
-    removed = [line for line in removed if not ((m := USES.match(line)) and m[1] in pinned)]
+    newer = {m[1] for line in added if (m := NEXT.match(line)) and _is_newer(m, removed)}
+    added = [line for line in added if not ((m := NEXT.match(line)) and m[1] in newer)]
+    removed = [line for line in removed if not ((m := USES.match(line)) and m[1] in pinned | newer)]
     added = [line for line in added if not PINNED.match(line) and not TIME_LIMIT.match(line)]
     removed = [line for line in removed if not TIME_LIMIT.match(line)]
     found = []

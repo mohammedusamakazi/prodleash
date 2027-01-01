@@ -10,9 +10,11 @@ from prodleash.analyze.access import role_widened
 from prodleash.analyze.contents import (
     ALERT,
     DESTRUCTIVE_COMMAND,
+    WATCHES,
     makes_backups,
     pods_changed,
     settings_changed,
+    unusual_volumes,
 )
 from prodleash.analyze.findings import Finding, by_use, data_loss, dig, unknowns
 from prodleash.change import Facts, KubernetesChange
@@ -134,6 +136,8 @@ def _deleted(
         yield Finding(Impact.I4, f"{name}: a safety control is deleted")
     if kind == "ConfigMap" and any(ALERT.search(text) for text in _data(before).values()):
         yield Finding(Impact.I4, f"{name}: its alerts are deleted")
+    if kind in POD_OWNERS - {"Pod", "ReplicaSet", "Job"} and WATCHES.search(name):
+        yield Finding(Impact.I4, f"{name}: something that watches over other systems is deleted")
     if kind in RESTRICTS_ACCESS:
         yield Finding(Impact.I3, f"{name}: an access restriction is deleted")
     if kind == "Secret":
@@ -147,6 +151,8 @@ def _created(name: str, kind: str, after: dict[str, Any]) -> Iterator[Finding]:
         yield Finding(Impact.I3, f"{name}: may expose something outside the cluster")
     if kind in RESTRICTS_ACCESS and any(rule == {} for rule in dig(after, "spec", "ingress") or []):
         yield Finding(Impact.I3, f"{name}: allows traffic from everywhere")
+    if kind in POD_OWNERS and unusual_volumes(after):
+        yield Finding(Impact.I3, f"{name}: mounts something that already exists")
     if kind in ("Job", "CronJob"):
         yield Finding(Impact.I3, f"{name}: runs to completion, and what it did may not be undoable")
     if kind in POD_OWNERS and (_secrets(after) or _service_account(after) - {"default"}):
@@ -178,6 +184,9 @@ def _patched(
             yield Finding(Impact.I4, f"{name}: backups stop running")
         if old.get("schedule") != new.get("schedule"):
             yield Finding(Impact.I4, f"{name}: how often backups run changes")
+    stops = (_replicas(new) == 0 < _replicas(old)) or (new.get("suspend") and not old.get("suspend"))
+    if kind in POD_OWNERS and WATCHES.search(name) and stops:
+        yield Finding(Impact.I4, f"{name}: something that watches over other systems stops")
     changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
     if kind in UNDERSTOOD and (unclear := sorted(changed - UNDERSTOOD[kind])):
         yield Finding(Impact.I3, f"{name}: no rule covers the setting {', '.join(unclear)}")
@@ -284,7 +293,12 @@ def _commands(obj: dict[str, Any]) -> set[str]:
         for c in item
         if isinstance(c, dict)
     ]
-    return {" ".join(map(str, [*(c.get("command") or []), *(c.get("args") or [])])) for c in containers}
+    hooks = [
+        item for key, item in _walk(obj) if key == "exec" and isinstance(item, dict)
+    ]  # probes, lifecycle
+    return {
+        " ".join(map(str, [*(c.get("command") or []), *(c.get("args") or [])])) for c in [*containers, *hooks]
+    }
 
 
 def _secrets(obj: dict[str, Any]) -> set[str]:

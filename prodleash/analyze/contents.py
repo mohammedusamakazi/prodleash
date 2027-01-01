@@ -33,22 +33,32 @@ ALERT = re.compile(r"^\s*-?\s*alert:\s*(\S+)", re.M)
 GUARD_CONTAINER = re.compile(r"audit|backup|snapshot|archiv", re.I)
 DESTRUCTIVE_COMMAND = re.compile(
     r"\b(drop\s+(table|database|schema|collection)|truncate|delete\s+from|rm\s+-[a-z]*r[a-z]*|mkfs|wipefs|shred|dropdb"
-    r"|s3\s+(rm|rb)|s3api\s+delete-\S+|gsutil\s+(-m\s+)?r[mb]|rclone\s+(delete|purge)|kubectl\s+delete"
+    r"|s3\s+(rm|rb)|s3\s+sync\s.*--delete|rsync\s.*--delete\S*|s3api\s+delete-\S+|gsutil\s+(-m\s+)?r[mb]|rclone\s+(delete|purge)|kubectl\s+delete"
     r"|helm\s+(uninstall|delete)|flush(all|db)|find\s.*-delete|(az|gcloud)\s.*\bdelete(-batch)?|deleteMany|dropDatabase)\b",
     re.I,
 )
 BACKUP_COMMAND = re.compile(r"\b(pg_dump(all)?|pg_basebackup|mysqldump|mongodump|wal-g|restic|velero)\b")
 
-# Changed parts of a pod definition that are judged by a rule, here or in kubernetes.py, or only affect use.
-POD_KEYS = {
-    *CONTAINERS, "serviceAccountName", "serviceAccount", "hostNetwork", "hostPID", "hostIPC", "volumes",
-    "terminationGracePeriodSeconds", "nodeSelector", "tolerations", "affinity", "topologySpreadConstraints",
-    "priorityClassName", "imagePullSecrets",
-}  # fmt: skip
-CONTAINER_KEYS = {
-    "name", "image", "imagePullPolicy", "env", "args", "command", "resources", "ports", "volumeMounts",
-    "readinessProbe", "livenessProbe", "startupProbe",
-}  # fmt: skip
+# The only fields of a workload that may change without a second look. They affect whoever uses it, no more.
+# Fields with a rule of their own, here or in kubernetes.py, are in JUDGED. Everything else is strict.
+_PROBE = r"(readiness|liveness|startup)Probe\.(httpGet|tcpSocket|grpc|\w+Seconds|\w+Threshold)"
+HARMLESS_FIELD = re.compile(
+    r"(replicas|paused|schedule|suspend|minReadySeconds|revisionHistoryLimit|progressDeadlineSeconds|strategy|updateStrategy"
+    r"|template\.metadata\.(labels|annotations)"
+    r"|template\.spec\.(terminationGracePeriodSeconds|nodeSelector|affinity|topologySpreadConstraints"
+    r"|tolerations|priorityClassName|imagePullSecrets)"
+    rf"|template\.spec\.\w*[cC]ontainers\.[^.]+\.(resources|ports|imagePullPolicy|{_PROBE}))(\..*)?"
+)
+JUDGED = re.compile(
+    r"template\.spec\.\w*[cC]ontainers\.[^.]+"  # a whole container: added or removed
+    r"|(persistentVolumeClaimRetentionPolicy|template\.spec\.(serviceAccount(Name)?|host(Network|PID|IPC))"
+    r"|template\.spec\.\w*[cC]ontainers\.[^.]+\.(image|env|args|command|securityContext))(\..*)?"
+)
+HARMLESS_VOLUMES = {"name", "emptyDir", "configMap", "downwardAPI"}
+WATCHES = re.compile(
+    r"audit|backup|snapshot|prometheus|alertmanager|falco|fluent|log-?(agent|collector|shipper)|promtail|velero"
+    r"|kyverno|gatekeeper|trivy|otel|opentelemetry|watchdog|monitor", re.I,
+)  # fmt: skip
 
 
 def pod_spec(obj: dict[str, Any]) -> dict[str, Any]:
@@ -80,8 +90,9 @@ def makes_backups(obj: dict[str, Any]) -> bool:
 def pods_changed(
     name: str, before: dict[str, Any], after: dict[str, Any], facts: Facts, backup: bool
 ) -> Iterator[Finding]:
-    old_pod, new_pod = pod_spec(before), pod_spec(after)
-    yield from _unfamiliar(name, old_pod, new_pod, POD_KEYS)
+    for path in _changed_fields(before.get("spec") or {}, after.get("spec") or {}):
+        if not HARMLESS_FIELD.fullmatch(path) and not JUDGED.fullmatch(path):
+            yield Finding(Impact.I3, f"{name}: no rule covers a change of {path}")
     old, new = containers(before), containers(after)
     for gone in sorted(old.keys() - new.keys()):
         guard = GUARD_CONTAINER.search(f"{gone} {old[gone].get('image', '')}")
@@ -91,7 +102,6 @@ def pods_changed(
         yield Finding(Impact.I3, f"{name}: the container {added} is added")
     for key in sorted(old.keys() & new.keys()):
         a, b = old[key], new[key]
-        yield from _unfamiliar(name, a, b, CONTAINER_KEYS | {"securityContext"})
         if _loosened(a.get("securityContext") or {}, b.get("securityContext") or {}):
             yield Finding(Impact.I3, f"{name}: a security setting of the container changes")
         yield from _image(name, str(a.get("image", "")), str(b.get("image", "")))
@@ -201,7 +211,19 @@ def _loosened(old: dict[str, Any], new: dict[str, Any]) -> bool:
     )
 
 
-def _unfamiliar(name: str, old: dict[str, Any], new: dict[str, Any], known: set[str]) -> Iterator[Finding]:
-    changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
-    if unclear := sorted(changed - known):
-        yield Finding(Impact.I3, f"{name}: no rule covers the setting {', '.join(unclear)}")
+def _changed_fields(old: Any, new: Any, path: str = "") -> Iterator[str]:
+    """Where two objects differ, as `template.spec.containers.web.image`."""
+    if old == new:
+        return
+    if path.rpartition(".")[2] in CONTAINERS:
+        old, new = ({str(c.get("name", n)): c for n, c in enumerate(side or [])} for side in (old, new))
+    if isinstance(old or {}, dict) and isinstance(new or {}, dict) and (old or new):
+        old, new = old or {}, new or {}
+        for key in sorted(old.keys() | new.keys()):
+            yield from _changed_fields(old.get(key), new.get(key), f"{path}.{key}" if path else str(key))
+    else:
+        yield path
+
+
+def unusual_volumes(obj: dict[str, Any]) -> bool:
+    return any(set(v) - HARMLESS_VOLUMES for v in pod_spec(obj).get("volumes") or [])
