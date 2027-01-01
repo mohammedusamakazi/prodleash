@@ -43,7 +43,7 @@ SKIPS = re.compile(
 CHECKS = re.compile(r"\b(def test_|assert|expect\(|it\(|func Test|@Test)")
 ASSERTS = re.compile(r"\bassert|expect\(")
 THRESHOLD = re.compile(
-    r"(fail_under|cov-fail-under|coverageThreshold|min_?coverage|branches|lines)\W+(\d+)", re.I
+    r"(fail_under|cov-fail-under|coverageThreshold|min_?coverage|branches|lines)\W+(\d+(?:\.\d+)?)", re.I
 )
 DESELECTS = re.compile(
     r"-k\s+[\"']?not\b|--ignore|--deselect|--exclude|-m\s+[\"']?not\b|testPathIgnorePatterns|passWithNoTests|skipTests|maven\.test\.skip"
@@ -62,6 +62,14 @@ CHECK_SETTINGS = re.compile(
     r"|\.trivyignore[^/]*|\.gitleaks(ignore|\.toml)|\.golangci\.ya?ml|\.eslint[^/]*|eslint\.config\.\w+|tsconfig[^/]*\.json"
     r"|(jest|vitest|playwright|cypress)\.config\.\w+|dependabot\.ya?ml|renovate\.json5?|\.renovaterc[^/]*|sonar-project\.properties|codecov\.ya?ml|\.codecov\.ya?ml)$"
 )
+# Files that hold the limits a check compares with, or the examples it is measured on.
+LIMITS_FILE = re.compile(
+    r"(^|/)([\w.-]*[_.-])?(gates?|thresholds?|baselines?|budgets?|slos?)\.(ya?ml|json|toml|ini|cfg)$", re.I
+)
+EXAMPLES_FILE = re.compile(r"(^|/)(evals?|evaluations?|benchmarks?)/.*\.(ya?ml|jsonl?|toml|csv)$", re.I)
+NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])")
+AT_LEAST = re.compile(r"\b(min|minimum|at_least|floor)\b|(^|[\s\"'_-])min_", re.I)
+AT_MOST = re.compile(r"\b(max|maximum|at_most|ceiling)\b|(^|[\s\"'_-])max_", re.I)
 MIXED_SETTINGS = re.compile(r"(^|/)(pyproject\.toml|setup\.cfg|package\.json)$")
 # Lines in those mixed files that plainly are not about checks: a version, a dependency, a description.
 PLAIN = re.compile(
@@ -176,6 +184,8 @@ def _pull_request(files: tuple[dict[str, Any], ...]) -> Iterator[Finding]:
         if BUILD_FILE.search(path) and _count(GATE, removed) > _count(GATE, added):
             yield Finding(Impact.I4, f"{path}: removes a command that runs tests or checks")
         yield from _check_settings(path, diff, added, removed)
+        if (LIMITS_FILE.search(path) or EXAMPLES_FILE.search(path)) and item.get("status") != "added":
+            yield from _limits(path, added, removed)
         if _count(SUPPRESSES, added) > _count(SUPPRESSES, removed):
             yield Finding(Impact.I3, f"{path}: switches a check off for some lines")
         if _count(OPENS_UP, added) > _count(OPENS_UP, removed):
@@ -207,7 +217,16 @@ def _infrastructure(path: str, added: list[str], removed: list[str]) -> Iterator
         yield Finding(Impact.I3, f"{path}: changes infrastructure in a way that no rule recognises")
 
 
-GUARDS = (TEST_PATH, WORKFLOW_PATH, REVIEW_RULES, BUILD_FILE, CHECK_SETTINGS, MIXED_SETTINGS)
+GUARDS = (
+    TEST_PATH,
+    WORKFLOW_PATH,
+    REVIEW_RULES,
+    BUILD_FILE,
+    CHECK_SETTINGS,
+    MIXED_SETTINGS,
+    LIMITS_FILE,
+    EXAMPLES_FILE,
+)
 
 
 def _guards_quality(path: str) -> bool:
@@ -226,8 +245,8 @@ def _weakened_checks(path: str, status: Any, added: list[str], removed: list[str
             yield Finding(Impact.I4, f"{path}: changes what an existing test expects")
         if _count(SKIPS, added) > _count(SKIPS, removed):
             yield Finding(Impact.I4, f"{path}: skips a test")
-    old = {m[1]: int(m[2]) for line in removed for m in THRESHOLD.finditer(line)}
-    new = {m[1]: int(m[2]) for line in added for m in THRESHOLD.finditer(line)}
+    old = {m[1]: float(m[2]) for line in removed for m in THRESHOLD.finditer(line)}
+    new = {m[1]: float(m[2]) for line in added for m in THRESHOLD.finditer(line)}
     if any(new.get(key, 0) < value for key, value in old.items()):
         yield Finding(Impact.I4, f"{path}: lowers a quality threshold")
 
@@ -253,6 +272,21 @@ def _check_settings(path: str, diff: list[str], added: list[str], removed: list[
         unclear = len(added) != len(removed) or any(VERSION.sub("", x).strip() not in kept for x in added)
     if unclear:
         yield Finding(Impact.I3, f"{path}: changes how checks are run, in a way that no rule recognises")
+
+
+def _limits(path: str, added: list[str], removed: list[str]) -> Iterator[Finding]:
+    """A limit that is plainly easier to meet is I4. Which way other numbers should go is not known, so I3."""
+    numbers = {NUMBER.sub("0", x).strip(): [float(n) for n in NUMBER.findall(x)] for x in added}
+    for line in removed if LIMITS_FILE.search(path) else []:
+        old = [float(n) for n in NUMBER.findall(line)]
+        new = numbers.get(NUMBER.sub("0", line).strip(), [])
+        if len(old) == len(new) == 1 and (
+            (AT_LEAST.search(line) and new < old) or (AT_MOST.search(line) and new > old)
+        ):
+            yield Finding(Impact.I4, f"{path}: makes a limit easier to meet")
+            return
+    if any(x.strip() and not x.strip().startswith("#") for x in [*added, *removed]):
+        yield Finding(Impact.I3, f"{path}: changes what a check compares with")
 
 
 def _is_newer(new: re.Match[str], removed: list[str]) -> bool:
