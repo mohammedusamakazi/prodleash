@@ -1,0 +1,101 @@
+# On a version tag: publishes the image and the chart, then installs them on a clean machine without signing in.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read versions
+        run: grep -E '^[A-Z_]+=' versions.env >> "$GITHUB_ENV"
+      - name: The tag, the package and the chart name one version
+        id: version
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          grep -qx "version = \"$version\"" pyproject.toml
+          grep -qx "version: $version" deploy/helm/prodleash/Chart.yaml
+          grep -qx "appVersion: \"$version\"" deploy/helm/prodleash/Chart.yaml
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: mode=max
+          sbom: true
+          build-args: PYTHON_IMAGE=${{ env.PYTHON_IMAGE }}
+          tags: ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.description=A safety gateway between AI agents and production
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Publish the chart
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          helm package deploy/helm/prodleash
+          echo "$TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push "prodleash-${{ steps.version.outputs.version }}.tgz" "oci://ghcr.io/${{ github.repository_owner }}/charts"
+
+  try:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read versions
+        run: grep -E '^[A-Z_]+=' versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: ${{ env.KUBECTL_VERSION }}
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Start the cluster and the demo shop
+        run: |
+          pip install -q -r requirements-dev.txt & pip=$!
+          curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          sudo install kind /usr/local/bin/kind
+          kind create cluster --image "$KIND_NODE_IMAGE" --wait 120s
+          wait $pip
+          deploy/kind/shop.sh
+          kubectl port-forward -n monitoring service/prometheus 9090 >/dev/null &
+          . .local/cluster.env
+          PRODLEASH_KUBE_TOKEN_FILE=.local/stray.token python -c "import sys; sys.path.insert(0, '.'); from tests.live.test_cluster import wait_for_traffic; wait_for_traffic()"
+      - name: Install the published chart, and play the demo against it
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+          CHART: oci://ghcr.io/${{ github.repository_owner }}/charts/prodleash
+        run: |
+          . .local/cluster.env
+          python deploy/kind/demo.py --installed --image "ghcr.io/${{ github.repository }}:$VERSION" --version "$VERSION"

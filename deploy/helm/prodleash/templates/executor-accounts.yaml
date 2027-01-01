@@ -1,0 +1,43 @@
+# One account per target. Each can write only to its own namespaces. In production, deleting a volume claim is always
+# blocked, so that account does not get the permission either.
+{{- range $name, $target := .Values.targets }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: executor-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "prodleash.labels" $ | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prodleash-executor-{{ $name }}-reads
+  labels: {{- include "prodleash.labels" $ | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: prodleash-reader}
+subjects: [{kind: ServiceAccount, name: executor-{{ $name }}, namespace: {{ $.Release.Namespace }}}]
+{{- range $target.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prodleash-executor
+  namespace: {{ . }}
+  labels: {{- include "prodleash.labels" $ | nindent 4 }}
+rules:
+  - {apiGroups: [""], resources: [services, configmaps], verbs: [create, patch, delete]}
+  - {apiGroups: [apps, batch], resources: [deployments, statefulsets, jobs, cronjobs], verbs: [create, patch, delete]}
+  {{- if ne $target.environment "prod" }}
+  - {apiGroups: [""], resources: [persistentvolumeclaims], verbs: [delete]}
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prodleash-executor
+  namespace: {{ . }}
+  labels: {{- include "prodleash.labels" $ | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: prodleash-executor}
+subjects: [{kind: ServiceAccount, name: executor-{{ $name }}, namespace: {{ $.Release.Namespace }}}]
+{{- end }}
+{{- end }}

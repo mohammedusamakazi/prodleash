@@ -29,7 +29,7 @@ as production.
 ## A preview needs write permission
 Kubernetes checks a dry run with the same permissions as a real write, so a read-only account cannot preview a change.
 The planner therefore has write permission **and** an admission policy that refuses anything from it that is not a dry
-run ([planner.yaml](../deploy/prodleash/planner.yaml)). CI tries a real write with the planner's own token and expects
+run ([policies.yaml](../deploy/helm/prodleash/templates/policies.yaml)). CI tries a real write with the planner's own token and expects
 it to be refused.
 
 ## Limits
@@ -41,7 +41,7 @@ it to be refused.
 - Data that can be recreated is listed in the target file, not on the object, so an agent cannot mark it as disposable.
 
 ## Try it
-On a kind cluster (the script refuses any other kind of cluster):
+On a kind cluster (the script refuses any other kind of cluster). It needs Helm as well:
 
 ```bash
 kind create cluster

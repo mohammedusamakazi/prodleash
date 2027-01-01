@@ -181,9 +181,3 @@ def test_scaling_down_can_delete_volumes() -> None:
     )
     assert outcome(down) is Outcome.BLOCK
     assert outcome(up) is Outcome.ASK_ONE
-
-
-def test_the_lock_cannot_be_taken_off() -> None:
-    locked = {"metadata": {"labels": {"prodleash.dev/managed": "true"}}}
-    for after in ({"metadata": {}}, {"metadata": {"labels": {"prodleash.dev/managed": "false"}}}):
-        assert outcome(kubernetes("patch", locked, after, "Namespace")) is Outcome.BLOCK

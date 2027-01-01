@@ -1,0 +1,42 @@
+# See docs/install.md. Install it once per cluster.
+
+# What agents may propose changes to, in the same form as config/targets.kind.yaml. Required.
+# Each target gets its own executor, which can write only to that target's namespaces. The namespaces must exist.
+# From then on, no other service account can write to them, except Kubernetes itself.
+targets: {}
+#  shop-prod:
+#    environment: prod        # dev, staging or prod
+#    namespaces: [shop-prod]
+
+# An existing Secret in the same namespace, with the keys access.yaml, database-url and session-secret.
+secretName: prodleash
+
+# Where to read the request rate of a Service. Without it, everything counts as in use, so more changes need a person.
+prometheus:
+  url: ""
+  query: "" # has to contain NAMESPACE and SERVICE; empty: the rate of http_requests_total
+
+image:
+  repository: ghcr.io/mohammedusamakazi/prodleash
+  tag: "" # empty: the version of this chart
+  digest: "" # sha256:..., used instead of the tag
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+gateway:
+  allowHttp: false # sign-in over plain HTTP, only for a test cluster
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+executor:
+  resources:
+    requests: {cpu: 20m, memory: 96Mi}
+    limits: {memory: 256Mi}
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecretName: ""
+  annotations: {}
