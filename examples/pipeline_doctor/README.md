@@ -96,6 +96,31 @@ The scores are from commit `ea2a3c6`, before that rule was added. They come from
 found 12, 12, 14 and 16 causes. An earlier run of the larger model stopped at the 27th build, when the model server failed, and was
 started again from the beginning.
 
+## A second look, which did not help
+Most of the 15 builds that went to a person had an answer that failed the doctor's own checks. So we let the model read more
+files of the failed commit, told it what was wrong, and let it answer up to three times. **ProdLeash's decision is never sent
+back**, or the model would learn to word a change until it passes.
+
+We had read the model's answers before we built this. So we also took **8 failures from two other repositories**, and labelled
+them before any model saw them. All numbers are for `qwen3:8b`:
+
+| Measure | 28 known, one answer | 28 known, second look | 8 unseen, one answer | 8 unseen, second look |
+|---|---|---|---|---|
+| Right cause | 23 | 19 | 3 | 2 |
+| Proposed a change to a file that needed the repair | 6 | 8 | 1 | 1 |
+| Would probably have repaired the build | 4 | 4 | 0 | 0 |
+| Handed to a person | 15 | 15 | 5 | 4 |
+
+- **It repaired nothing more**, and took more than twice the machine time. So it is off unless you ask for it with `--second-look`.
+- **The unseen builds are the fairer test, and the model did badly on them.** They are failed deployments, image scans and
+  Terraform, where the log shows that something failed but not why. It often called them flaky.
+- **It found a hole in ProdLeash.** To repair a failing evaluation, the model lowered its accuracy limit from 0.80 to 0.3, and
+  ProdLeash allowed that. It is blocked now, and other changes to such files need two people.
+- One more step failed in those repositories and is left out, because nobody ever repaired it: an image could not be downloaded.
+
+Whether a change would have repaired the build is our reading of it. Each number comes from one run, at commit `ff81156`, except
+the first column, which is the run above. Small differences mean nothing.
+
 ## Try a real model
 **An open model** needs [Ollama](https://ollama.com). There is no key and no cost per call, and nothing leaves the machine
 that runs it.
@@ -105,7 +130,7 @@ ollama pull qwen3:8b
 python -m examples.pipeline_doctor score --model qwen3:8b
 ```
 
-With `--real`, it gets the builds that really failed. To look at the newest failed run of a repository of yours:
+With `--real`, it gets the builds that really failed, and with `--unseen` those of the other two repositories. To look at the newest failed run of a repository of yours:
 
 ```bash
 python -m examples.pipeline_doctor diagnose OWNER/NAME --model qwen3:8b

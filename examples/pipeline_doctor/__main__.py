@@ -20,7 +20,7 @@ import anthropic
 import httpx
 
 from examples.pipeline_doctor.builds import load_builds
-from examples.pipeline_doctor.doctor import TURNS, Model, Result, examine
+from examples.pipeline_doctor.doctor import SECOND_LOOK, Model, Result, examine
 from examples.pipeline_doctor.github import GitHub
 from examples.pipeline_doctor.models import Claude, Ollama, OverBudget, Scripted
 from examples.pipeline_doctor.real import (
@@ -69,7 +69,7 @@ def main() -> int:
         "--part", default="1/1", help="for score: 2/4 is the second quarter of the real builds"
     )
     parser.add_argument("--save", type=Path, help="for score: also write one line for each real build")
-    parser.add_argument("--one-answer", action="store_true", help="no second try and no further files")
+    parser.add_argument("--second-look", action="store_true", help="it may read more files and answer again")
     parser.add_argument("--run", type=int, help="for diagnose: which run, if not the newest failed one")
     parser.add_argument("--model", help="ask a real model: an Ollama name, or claude-...")
     parser.add_argument("--budget", type=float, help="for Claude: the most to spend, in US dollars")
@@ -89,7 +89,7 @@ def main() -> int:
     model: Model = Scripted(builds)
     if args.model:
         model = Claude(args.model, args.budget) if paid else Ollama(args.model)
-    turns = 1 if args.one_answer else TURNS
+    turns = SECOND_LOOK if args.second_look else 1
     try:
         if args.command == "show":
             show(examine(builds[args.what].run, model, turns=turns))
@@ -101,7 +101,7 @@ def main() -> int:
         elif real:
             answers: list[Answer] = []
             for item in part(load_real_builds(UNSEEN) if args.unseen else load_real_builds(), args.part):
-                source = None if args.one_answer else GitHub(item.repo).source(item.commit)
+                source = GitHub(item.repo).source(item.commit) if args.second_look else None
                 result = examine(item.run, model, source=source, turns=turns)
                 answers.append(answer_for(item, result))
                 print(f"== {item.id}: {answers[-1].place}", flush=True)

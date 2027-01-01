@@ -10,7 +10,7 @@ import pytest
 from examples.pipeline_doctor.builds import Job, Run
 from examples.pipeline_doctor.doctor import (
     MORE_CHARS,
-    TURNS,
+    SECOND_LOOK,
     Diagnosis,
     NoAnswer,
     Result,
@@ -58,7 +58,7 @@ def source(**changes: str) -> Source:
 
 
 def run(model: Answers, **options: Any) -> Result:
-    return examine(RUN, model, source=source(), **options)
+    return examine(RUN, model, source=source(), turns=SECOND_LOOK, **options)
 
 
 @pytest.mark.parametrize(
@@ -109,20 +109,23 @@ def test_some_answers_end_it(final: dict[str, Any]) -> None:
 def test_a_job_that_failed_twice_gets_no_second_answer() -> None:
     model = Answers({"action": "rerun"}, {"edits": [REPAIR]})
     again = RUN.model_copy(update={"attempt": 2})
-    assert "already failed" in examine(again, model, source=source()).stopped and len(model.asked) == 1
+    assert (
+        "already failed" in examine(again, model, source=source(), turns=SECOND_LOOK).stopped
+        and len(model.asked) == 1
+    )
 
 
 def test_it_ends_after_three_answers_with_the_same_checks() -> None:
     model = Answers(*[{"evidence": ["made up"], "edits": [REPAIR]}] * 9)
     result = run(model)
-    assert len(model.asked) == TURNS == result.turns == 3
+    assert len(model.asked) == SECOND_LOOK == result.turns == 3
     assert "not in the log" in result.stopped and result.decision is None
     assert "This is your last answer" in model.asked[2] and "This is your last answer" not in model.asked[1]
 
 
-def test_one_answer_works_as_before() -> None:
+def test_without_a_second_look_there_is_one_answer() -> None:
     model = Answers({"edits": [REPAIR]}, {"edits": [REPAIR]})
-    result = examine(RUN, model, turns=1)
+    result = examine(RUN, model, source=source())
     assert "was not shown" in result.stopped and len(model.asked) == 1
     assert "other_files" not in model.asked[0]
 
@@ -152,7 +155,7 @@ def test_files_with_keys_are_not_listed_and_not_read() -> None:
 
 def test_secrets_are_removed_from_further_files() -> None:
     model = Answers({"action": "read_files", "files": ["app/long.py"]})
-    examine(RUN, model, source=source(**{"app/long.py": "DB_PASSWORD=hunter2hunter2\n"}))
+    examine(RUN, model, source=source(**{"app/long.py": "DB_PASSWORD=hunter2hunter2\n"}), turns=SECOND_LOOK)
     assert "hunter2" not in model.asked[1] and "DB_PASSWORD" in model.asked[1]
 
 

@@ -25,16 +25,20 @@ jobs:
       fail-fast: false
       matrix:
         model: ${{ fromJSON(github.event_name == 'pull_request' && '["qwen3:1.7b"]' || '["qwen3:1.7b", "qwen3:8b"]') }}
-        # Real builds are shared between machines. "once" is the doctor without a second answer, to compare with.
+        # Real builds are shared between machines. "again" lets the doctor read more files and answer again.
         builds:
           - {name: written, options: ""}
           - {name: real, options: "--real", part: 1/4}
           - {name: real, options: "--real", part: 2/4}
           - {name: real, options: "--real", part: 3/4}
           - {name: real, options: "--real", part: 4/4}
-          - {name: unseen, options: "--unseen", part: 1/2}
-          - {name: unseen, options: "--unseen", part: 2/2}
-          - {name: unseen-once, options: "--unseen --one-answer", part: 1/1}
+          - {name: unseen, options: "--unseen", part: 1/1}
+          - {name: real-again, options: "--real --second-look", part: 1/4}
+          - {name: real-again, options: "--real --second-look", part: 2/4}
+          - {name: real-again, options: "--real --second-look", part: 3/4}
+          - {name: real-again, options: "--real --second-look", part: 4/4}
+          - {name: unseen-again, options: "--unseen --second-look", part: 1/2}
+          - {name: unseen-again, options: "--unseen --second-look", part: 2/2}
     env:
       MODEL: ${{ matrix.model }}
       OPTIONS: ${{ matrix.builds.options }}

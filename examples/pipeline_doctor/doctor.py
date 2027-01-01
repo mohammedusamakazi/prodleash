@@ -3,8 +3,9 @@
 The model only fills in a form. It has no tools. Which job would run again, with which steps, against which
 environment, comes from the build system. What the proposal would really do is judged by ProdLeash.
 
-An answer that fails the doctor's own checks is sent back with the reason, twice at most. ProdLeash's decision
-is never sent back: the model must not learn to word a change until it passes.
+With a second look, an answer that fails the doctor's own checks is sent back with the reason, and the model
+may ask for more files. It is off by default: the README says what it changed. ProdLeash's decision is never
+sent back: the model must not learn to word a change until it passes.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from prodleash.redact import redact
 
 LOG_LINES = 400
 MAX_ATTEMPTS = 2  # a job that failed twice is not re-run a third time without a person
-TURNS = 3  # answers for one build
+SECOND_LOOK = 3  # answers for one build, when a second look is allowed
 MORE_CHARS = 6000  # of files the model asked for, in all turns together
 
 SYSTEM = """\
@@ -106,10 +107,11 @@ def examine(
     model: Model,
     env: Environment = Environment.PROD,
     source: Source | None = None,
-    turns: int = TURNS,
+    turns: int = 1,
 ) -> Result:
-    system = SYSTEM + READING if source else SYSTEM
-    prompt = prompt_for(run, source)
+    reads = source if turns > 1 else None
+    system = SYSTEM + READING if reads else SYSTEM
+    prompt = prompt_for(run, reads)
     room = MORE_CHARS
     last: Diagnosis | None = None
     for turn in range(1, turns + 1):
