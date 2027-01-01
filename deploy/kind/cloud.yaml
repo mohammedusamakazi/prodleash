@@ -11,6 +11,7 @@ spec:
       containers:
         - name: moto
           image: $MOTO_IMAGE
+          env: [{name: S3_IGNORE_SUBDOMAIN_BUCKETNAME, value: "true"}] # or moto.cloud would be a bucket called moto
           readinessProbe: {httpGet: {path: /moto-api/, port: 5000}, periodSeconds: 2}
 ---
 apiVersion: v1
