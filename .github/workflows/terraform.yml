@@ -17,8 +17,13 @@ jobs:
   stand-in:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [tofu, terraform]
     env:
       PRODLEASH_TEST_AWS: http://127.0.0.1:5000
+      PRODLEASH_TEST_TOOL: ${{ matrix.tool }}
     steps:
       - uses: actions/checkout@v6
       - name: Read versions
@@ -43,7 +48,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           wait $pip
       - name: What ProdLeash relies on
-        run: pytest tests/terraform_live/test_stand_in.py -v
+        run: pytest tests/terraform_live/test_stand_in.py -v --durations=0
       - name: Diagnostics on failure
         if: failure()
         run: docker logs moto 2>&1 | tail -40
