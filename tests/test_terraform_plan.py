@@ -14,7 +14,7 @@ from prodleash.live.plan import Refused
 from prodleash.policy import POLICY_VERSION
 from prodleash.targets import Target, TerraformTarget
 from prodleash.terraform.code import Files
-from prodleash.terraform.plan import Sandbox, read_plan
+from prodleash.terraform.plan import Sandbox, plan_hash, read_plan
 from prodleash.terraform.planner import Planner
 from tests.test_gateway import ACCESS, TOKENS, URL, Desk
 from tests.test_live import Cluster, cluster
@@ -231,6 +231,16 @@ def test_the_record_says_which_rules_decided(cloud: CloudDesk) -> None:
     policy, seal = cloud.sql("select policy, seal from changes")[0]
     entry = json.loads(cloud.sql("select line from audit order by seq desc limit 1")[0][0])
     assert policy == POLICY_VERSION == entry["data"]["policy_version"] and entry["data"]["seal"] == seal
+
+
+def test_only_the_clock_of_a_database_is_left_out_of_the_hash() -> None:
+    def hashed(**settings: Any) -> str:
+        before = {**DATABASE, "latest_restorable_time": "10:00", **settings}
+        plan = shown(item(before, {**before, "instance_class": "db.t3.large"}))
+        return plan_hash(COMMIT, read_plan(plan), {})
+
+    assert hashed() == hashed(latest_restorable_time="10:05")
+    assert len({hashed(), hashed(password="other"), hashed(identifier="x"), hashed(port=1)}) == 4
 
 
 def configuration(**module: Any) -> dict[str, Any]:
