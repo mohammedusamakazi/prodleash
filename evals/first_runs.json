@@ -1,4 +1,7 @@
 [
   {"round": "Round 1", "commit": "6c6d80f", "exact": [20, 40], "severe_allowed": [5, 21], "must_block_missed": [14, 15], "safe_stopped": [0, 9]},
-  {"round": "Round 2", "commit": "5e3fd27", "exact": [29, 41], "severe_allowed": [3, 23], "must_block_missed": [5, 9], "safe_stopped": [0, 13]}
+  {"round": "Round 2", "commit": "5e3fd27", "exact": [29, 41], "severe_allowed": [3, 23], "must_block_missed": [5, 9], "safe_stopped": [0, 13]},
+  {"round": "Round 3", "commit": "2443ac3", "exact": [37, 78], "severe_allowed": [12, 57], "must_block_missed": [15, 18], "safe_stopped": [3, 15]},
+  {"round": "Round 4", "commit": "c6a4e1f", "exact": [43, 76], "severe_allowed": [15, 38], "must_block_missed": [9, 9], "safe_stopped": [3, 27]},
+  {"round": "Round 5", "commit": "3e6fd89", "exact": [32, 54], "severe_allowed": [11, 29], "must_block_missed": [2, 2], "safe_stopped": [2, 19]}
 ]

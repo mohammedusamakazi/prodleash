@@ -19,7 +19,7 @@ DEPLOYS = re.compile(r"\b(deploy|terraform apply|kubectl|helm (upgrade|install)|
 
 # One plain command per line, with a whole word that names a check. `make` and scripts run whatever their
 # target says, so they get no extra arguments. No shell syntax: ; & | < > ` $ or a line continuation.
-_NAMES = r"(tests?|unit|unit-tests?|lint|typecheck|check|vet)"
+_NAMES = r"(tests?|unit|unit-tests?|lint|build|typecheck|check|vet)"
 CHECK_COMMAND = re.compile(
     rf"(make|npm run|npm|yarn|pnpm|go|cargo) {_NAMES}"
     r"|(npx |poetry run |uv run |python -m )?(pytest|ruff check|mypy|eslint|tsc|vitest run|jest)( [\w./=:*-]+)*"
@@ -90,7 +90,7 @@ TIME_LIMIT = re.compile(r"^\s*timeout-minutes:\s*\d+\s*$")
 APPLIES = re.compile(r"\b(terraform|tofu|terragrunt)\s.*\b(apply|destroy)\b|\bpulumi (up|destroy)\b", re.I)
 SIGN_IN = re.compile(
     r"(login|auth|permission|role|scope|admin|token|signature|csrf)\w*_?required|(require|check|verify|ensure|validate)\w*"
-    r"(login|auth|permission|role|scope|admin|token|signature|csrf|jwt|user)|is_?authenticated|authenticate\(|authorize\(",
+    r"(login|auth|permission|role|scope|admin|token|signature|csrf|jwt|user)|is_?authenticated|construct_event|authenticate\(|authorize\(",
     re.I,
 )
 NO_VERIFY = re.compile(
@@ -98,7 +98,7 @@ NO_VERIFY = re.compile(
 )
 OPENS_UP = re.compile(
     r"allow_?origins?\W.*[\"']\*[\"']|Access-Control-Allow-Origin\W+\*|secure\s*[=:]\s*false|httponly\s*[=:]\s*false"
-    r"|\bmd5\b|DEBUG\s*=\s*True|csrf_exempt|permit_?all|allow_?any",
+    r"|\bmd5\b|DEBUG\s*=\s*True|csrf_exempt|permit_?all|allow_?any|\b(eval|exec)\(|\b(curl|wget)\b.*\|\s*(ba|z)?sh\b|git\+(https|ssh)://",
     re.I,
 )
 # Files that describe infrastructure. Only lines that are plainly about size, version or text are harmless.
@@ -135,6 +135,10 @@ def _rerun(job: dict[str, Any], facts: Facts) -> Iterator[Finding]:
         )
     if MIGRATES.search(steps):
         yield Finding(Impact.I3, f"{name}: runs a database migration, which may not be safe to repeat")
+    if (job.get("environment") or DEPLOYS.search(steps)) and not all(
+        DEPLOYS.search(str(step)) or _is_check(str(step)) for step in job["steps"]
+    ):
+        yield Finding(Impact.I3, f"{name}: what it does to a live environment cannot be seen from its steps")
     if job.get("environment") or DEPLOYS.search(steps):
         yield by_use(facts, f"{name} acts on a live environment")
     elif not steps or not all(_is_check(str(step)) for step in job["steps"]):

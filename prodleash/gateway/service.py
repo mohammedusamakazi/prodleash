@@ -65,8 +65,11 @@ class Gateway:
             if stopped_by(db):
                 raise Refused("a person has stopped all agent changes")
             level = level_of(db, key)
-            outcome = outcome_for(level, decision.impact, decision.environment)
-            if outcome < decision.outcome:
+            unattended = self.targets[proposal.target].unattended
+            outcome = outcome_for(level, decision.impact, decision.environment, unattended)
+            if outcome > decision.outcome:
+                reasons.append(f"every change to {proposal.target} needs a person")
+            if level is Level.ALONE and outcome is Outcome.ALLOW and decision.impact > Impact.I0:
                 reasons.append(f"{proposal.agent} has earned doing this without approval")
             # One proposal per agent at a time, so that parallel ones cannot slip under the limit.
             db.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", (proposal.agent,))

@@ -43,8 +43,9 @@ BACKUP_COMMAND = re.compile(r"\b(pg_dump(all)?|pg_basebackup|mysqldump|mongodump
 # Fields with a rule of their own, here or in kubernetes.py, are in JUDGED. Everything else is strict.
 _PROBE = r"(readiness|liveness|startup)Probe\.(httpGet|tcpSocket|grpc|\w+Seconds|\w+Threshold)"
 HARMLESS_FIELD = re.compile(
+    # A name with a slash belongs to some other system, which may act on it.
+    r"template\.metadata\.(labels|annotations)(\.([^/]+|kubectl\.kubernetes\.io/restartedAt))?|"
     r"(replicas|paused|schedule|suspend|minReadySeconds|revisionHistoryLimit|progressDeadlineSeconds|strategy|updateStrategy"
-    r"|template\.metadata\.(labels|annotations)"
     r"|template\.spec\.(terminationGracePeriodSeconds|nodeSelector|affinity|topologySpreadConstraints"
     r"|tolerations|priorityClassName|imagePullSecrets)"
     rf"|template\.spec\.\w*[cC]ontainers\.[^.]+\.(resources|ports|imagePullPolicy|{_PROBE}))(\..*)?"
@@ -223,6 +224,10 @@ def _changed_fields(old: Any, new: Any, path: str = "") -> Iterator[str]:
             yield from _changed_fields(old.get(key), new.get(key), f"{path}.{key}" if path else str(key))
     else:
         yield path
+
+
+def floating_image(obj: dict[str, Any]) -> bool:
+    return any(list(_image("", "", str(c.get("image") or ":1"))) for c in containers(obj).values())
 
 
 def unusual_volumes(obj: dict[str, Any]) -> bool:

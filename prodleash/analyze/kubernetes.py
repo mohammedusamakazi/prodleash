@@ -11,6 +11,7 @@ from prodleash.analyze.contents import (
     ALERT,
     DESTRUCTIVE_COMMAND,
     WATCHES,
+    floating_image,
     makes_backups,
     pods_changed,
     settings_changed,
@@ -138,6 +139,11 @@ def _deleted(
         yield Finding(Impact.I4, f"{name}: its alerts are deleted")
     if kind in POD_OWNERS - {"Pod", "ReplicaSet", "Job"} and WATCHES.search(name):
         yield Finding(Impact.I4, f"{name}: something that watches over other systems is deleted")
+    in_pods = kind in POD_OWNERS and facts.stored_data and _files_in_pods(before)
+    if in_pods and (loss := data_loss(facts, f"{name} keeps files in its pods, and is deleted")):
+        yield loss
+    if kind == "Job" and dig(before, "status", "active"):
+        yield Finding(Impact.I3, f"{name}: is still running, and may leave its work half done")
     if kind in RESTRICTS_ACCESS:
         yield Finding(Impact.I3, f"{name}: an access restriction is deleted")
     if kind == "Secret":
@@ -151,6 +157,8 @@ def _created(name: str, kind: str, after: dict[str, Any]) -> Iterator[Finding]:
         yield Finding(Impact.I3, f"{name}: may expose something outside the cluster")
     if kind in RESTRICTS_ACCESS and any(rule == {} for rule in dig(after, "spec", "ingress") or []):
         yield Finding(Impact.I3, f"{name}: allows traffic from everywhere")
+    if kind in POD_OWNERS and floating_image(after):
+        yield Finding(Impact.I3, f"{name}: runs an image that can change at any time")
     if kind in POD_OWNERS and unusual_volumes(after):
         yield Finding(Impact.I3, f"{name}: mounts something that already exists")
     if kind in ("Job", "CronJob"):
@@ -212,6 +220,8 @@ def _patched(
         yield Finding(Impact.I3, f"{name}: answers to different addresses")
     if kind in ROUTES and set(_annotations(before).items()) - set(_annotations(after).items()):
         yield Finding(Impact.I3, f"{name}: removes or changes a routing restriction")
+    if kind == "Service" and _annotations(before) != _annotations(after):
+        yield Finding(Impact.I3, f"{name}: its annotations decide who can reach it")
     if _analysis_steps(old) > _analysis_steps(new):
         yield Finding(Impact.I4, f"{name}: a release check is removed")
     if kind in SAFETY_CONTROLS and before != after:
@@ -245,6 +255,10 @@ def _patched(
         yield Finding(Impact.I3, f"{name}: a volume cannot shrink again")
     if kind == "Cluster" and _major(old.get("imageName")) != _major(new.get("imageName")):
         yield Finding(Impact.I3, f"{name}: a major database upgrade cannot be undone in place")
+
+
+def _files_in_pods(obj: dict[str, Any]) -> bool:
+    return any(key == "emptyDir" for key, _ in _walk(obj))
 
 
 def _replicas(spec: dict[str, Any]) -> int:

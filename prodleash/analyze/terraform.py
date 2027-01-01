@@ -25,6 +25,7 @@ SAFETY_CONTROLS = {
     "aws_config_config_rule", "aws_securityhub_account", "aws_s3_bucket_versioning",
     "aws_s3_bucket_object_lock_configuration", "aws_s3_bucket_replication_configuration", "aws_flow_log", "aws_dlm_lifecycle_policy",
 }  # fmt: skip
+SWITCHES = ("enable", "enabled", "is_enabled", "is_multi_region_trail", "include_global_service_events")
 ALARMS = {"aws_cloudwatch_metric_alarm", "aws_cloudwatch_composite_alarm"}
 GRANTS_ACCESS = {
     "aws_iam_role_policy", "aws_iam_policy", "aws_iam_user_policy", "aws_iam_group_policy",
@@ -203,9 +204,7 @@ def _settings(
             before.get("actions_enabled", True), after.get("actions_enabled", True)
         ):
             yield Finding(Impact.I4, f"{name}: the alarm no longer tells anyone")
-        if kind in SAFETY_CONTROLS and any(
-            _turned_off(before.get(k), after.get(k)) for k in ("enable", "enabled", "is_enabled")
-        ):
+        if kind in SAFETY_CONTROLS and any(_turned_off(before.get(k), after.get(k)) for k in SWITCHES):
             yield Finding(Impact.I4, f"{name}: the safety control is switched off")
         if kind in ALARMS and _out_of_reach(before.get("threshold"), after.get("threshold")):
             yield Finding(Impact.I4, f"{name}: the alarm's limit moves out of reach")

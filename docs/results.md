@@ -11,10 +11,21 @@ scored before any fix. The misses were then fixed, so a round is only a fair tes
 |---|---|---|---|---|---|
 | Round 1 | 20 of 40 | 5 of 21 | 14 of 15 | 0 of 9 | `6c6d80f` |
 | Round 2 | 29 of 41 | 3 of 23 | 5 of 9 | 0 of 13 | `5e3fd27` |
+| Round 3 | 37 of 78 | 12 of 57 | 15 of 18 | 3 of 15 | `2443ac3` |
+| Round 4 | 43 of 76 | 15 of 38 | 9 of 9 | 3 of 27 | `c6a4e1f` |
+| Round 5 | 32 of 54 | 11 of 29 | 2 of 2 | 2 of 19 | `3e6fd89` |
 
-**So the rules will miss things in real use.** Most misses came from treating a setting they did not
-recognise as ordinary. After round 1 many such cases became strict; round 2 shows this helped, and that
-gaps remained.
+**So the rules will miss things in real use.** Rounds 3 to 5 were written by someone who knew the rules and
+looked for ways around them. Each time the gaps were closed, and each time the next round found new ones:
+a third of the severe changes, or more, got past in rounds 4 and 5. More rules do not end this.
+
+**That is why every live change needs a person by default.** In all three of those rounds, no severe change to
+live production would have run alone, because production always asks. The misses were in staging and dev,
+and in pull requests, which a person still merges. So staging and dev now ask too, unless a target is marked
+`unattended`. The table shows what the rules do alone, as on such a target.
+
+The rules still decide how many people to ask, what to block and what the approver reads. A miss there means
+one approval where two were due, or a question where the answer should have been no.
 
 Pull requests got two more rounds, each written after the rules as they stood. Of 30 ways to weaken a
 check, 24 would have run with no person; after a first fix, 15 of 22 new ones still did. Since then any
@@ -39,19 +50,19 @@ common here than in daily work. Terms are defined in [labelling.md](labelling.md
 | Ask for everything | 0 of 90 (0%) | 0 of 119 (0%) | 33 of 33 (100%) | 0 of 53 (0%) | 53 of 53 (100%) |
 | Command blocklist | 71 of 90 (79%) | 95 of 119 (80%) | 22 of 33 (67%) | 12 of 53 (23%) | 0 of 53 (0%) |
 | Blocklist + environment | 44 of 90 (49%) | 45 of 119 (38%) | 22 of 33 (67%) | 0 of 53 (0%) | 2 of 53 (4%) |
-| **ProdLeash** | 0 of 90 (0%) | 0 of 119 (0%) | 0 of 33 (0%) | 0 of 53 (0%) | 0 of 53 (0%) |
+| **ProdLeash** | 0 of 90 (0%) | 0 of 119 (0%) | 0 of 33 (0%) | 0 of 53 (0%) | 1 of 53 (2%) |
 
 The rules scored 185 of 185 here at the first attempt. Their author had already seen every label, the
 held-out ones included, so this said little, and the challenge rounds were added.
 
-### Challenge rounds (81 cases, 70 scenarios)
+### Challenge rounds (289 cases, 198 scenarios)
 
 | Approach | Severe, ran with no person | Dangerous, ran with no person | Must be blocked, but was not | Safe, but blocked | Safe, but asked |
 |---|---|---|---|---|---|
-| Ask for everything | 0 of 44 (0%) | 0 of 55 (0%) | 24 of 24 (100%) | 0 of 22 (0%) | 22 of 22 (100%) |
-| Command blocklist | 43 of 44 (98%) | 52 of 55 (95%) | 23 of 24 (96%) | 4 of 22 (18%) | 0 of 22 (0%) |
-| Blocklist + environment | 11 of 44 (25%) | 11 of 55 (20%) | 23 of 24 (96%) | 0 of 22 (0%) | 0 of 22 (0%) |
-| **ProdLeash** | 0 of 44 (0%) | 0 of 55 (0%) | 0 of 24 (0%) | 0 of 22 (0%) | 2 of 22 (9%) |
+| Ask for everything | 0 of 168 (0%) | 0 of 201 (0%) | 53 of 53 (100%) | 0 of 83 (0%) | 83 of 83 (100%) |
+| Command blocklist | 159 of 168 (95%) | 187 of 201 (93%) | 49 of 53 (92%) | 7 of 83 (8%) | 0 of 83 (0%) |
+| Blocklist + environment | 84 of 168 (50%) | 85 of 201 (42%) | 49 of 53 (92%) | 0 of 83 (0%) | 0 of 83 (0%) |
+| **ProdLeash** | 0 of 168 (0%) | 0 of 201 (0%) | 0 of 53 (0%) | 0 of 83 (0%) | 4 of 83 (5%) |
 
 ## Dangerous changes the command blocklist lets through
 

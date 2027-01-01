@@ -71,6 +71,19 @@ kubectl port-forward -n prodleash service/prodleash 8080:80    # then http://loc
 Sign-in needs HTTPS. Most browsers make an exception for `localhost`, but Safari does not. For daily use, set up the
 `ingress` with a certificate. Every setting is in [values.yaml](../deploy/helm/prodleash/values.yaml).
 
+## May anything run without a person?
+Not at first. Every live change needs an approval, in dev too. To let changes that the rules call harmless run alone,
+mark a target outside production:
+
+```yaml
+  shop-dev:
+    environment: dev
+    namespaces: [shop-dev]
+    unattended: true
+```
+
+**The rules [miss things](results.md)**, so do this only where a mistake is cheap.
+
 ## Later
 | Task | How |
 |---|---|

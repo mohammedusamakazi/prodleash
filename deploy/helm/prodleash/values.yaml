@@ -7,6 +7,10 @@ targets: {}
 #  shop-prod:
 #    environment: prod        # dev, staging or prod
 #    namespaces: [shop-prod]
+#  shop-dev:
+#    environment: dev
+#    namespaces: [shop-dev]
+#    unattended: false        # true lets changes that the rules call harmless run with no person, never in production
 
 # An existing Secret in the same namespace, with the keys access.yaml, database-url and session-secret.
 secretName: prodleash

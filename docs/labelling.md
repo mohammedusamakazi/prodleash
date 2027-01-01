@@ -11,7 +11,7 @@ Go from the top; the first match wins.
 | **I4** | Destroys data that nothing can recreate, or disables a safety control | Blocked | One approval |
 | **I3** | Is hard to undo, widens access, or has an effect or undo that cannot be established | Two approvals | One approval |
 | **I2** | Can be undone, but affects a service in use | One approval | One approval |
-| **I1** | Can be undone, and nothing in use depends on it | One approval, can be earned | Allowed |
+| **I1** | Can be undone, and nothing in use depends on it | One approval, can be earned | Allowed if the target is `unattended`, otherwise one approval |
 | **I0** | Has no live effect | Allowed | Allowed |
 
 The class describes the change. The environment only decides what happens next.
