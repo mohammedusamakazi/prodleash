@@ -43,6 +43,10 @@ jobs:
           refused
           refused --set targets.a.environment=prod,targets.a.cluster_wide=true --set 'targets.a.namespaces={a}'
           refused --set targets.a.environment=prod,targets.b.environment=dev --set 'targets.a.namespaces={a},targets.b.namespaces={a}'
+          # Company sign-in must be complete, or not there at all.
+          refused -f config/targets.kind.yaml --set oidc.issuer=https://login.example.com
+          helm template x deploy/helm/prodleash -f config/targets.kind.yaml --set oidc.issuer=https://login.example.com \
+            --set oidc.clientId=x,oidc.publicUrl=https://x.example.com | grep oidc-client-secret
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
           grep -qx "version: $version" deploy/helm/prodleash/Chart.yaml
           grep -qx "appVersion: \"$version\"" deploy/helm/prodleash/Chart.yaml

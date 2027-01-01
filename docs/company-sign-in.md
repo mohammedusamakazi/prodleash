@@ -22,7 +22,7 @@ sequenceDiagram
 ```
 
 ## Set it up
-> Needs a version after v0.2.0.
+> Needs v0.3.0 or later.
 
 **1. Register ProdLeash at your provider** as a web application with a client secret, and this redirect address:
 
