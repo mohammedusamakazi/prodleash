@@ -38,12 +38,12 @@ create table if not exists changes (
 );
 alter table changes drop constraint if exists changes_status_check;
 alter table changes add constraint changes_status_check check (status in (
-  'blocked', 'shadow', 'waiting', 'ready', 'rejected', 'expired', 'void',
+  'planning', 'refused', 'blocked', 'shadow', 'waiting', 'ready', 'rejected', 'expired', 'void',
   'running', 'checking', 'undoing',
   'done', 'verified', 'undone', 'escalated', 'failed', 'unclear'));
 drop index if exists one_open_change_per_object;
 create unique index one_open_change_per_object on changes (object)
-  where status in ('waiting', 'ready', 'running', 'checking', 'undoing');
+  where status in ('planning', 'waiting', 'ready', 'running', 'checking', 'undoing');
 create table if not exists approvals (
   change_id bigint not null references changes,
   person    text not null,
@@ -108,7 +108,8 @@ def record(db: Connection, event: str, data: dict[str, Any]) -> None:
 
 def expire(db: Connection) -> None:
     rows = db.execute(
-        "update changes set status = 'expired' where status in ('waiting', 'ready') and expires_at <= now()"
+        "update changes set status = 'expired'"
+        " where status in ('planning', 'waiting', 'ready') and expires_at <= now()"
         " returning id"
     ).fetchall()
     for row in rows:

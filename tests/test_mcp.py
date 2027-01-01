@@ -32,7 +32,9 @@ def talk(answer: Any, tool: str | None = None, arguments: dict[str, Any] | None 
 
 def test_the_agent_gets_these_tools_and_no_others() -> None:
     tools = talk(lambda request: httpx.Response(500)).tools
-    assert {t.name for t in tools} == {"propose_kubernetes_change", "get_change"}
+    assert {t.name for t in tools} == {
+        "propose_kubernetes_change", "propose_terraform_change", "get_change",
+    }  # fmt: skip
 
 
 def test_a_proposal_reaches_the_gateway_and_the_answer_comes_back() -> None:

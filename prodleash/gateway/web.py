@@ -269,6 +269,7 @@ def _for_agent(row: Row) -> dict[str, Any]:
         **{k: row[k] for k in keys},
         "reasons": row["shown"]["reasons"],
         "expires_at": str(row["expires_at"]),
+        **({"commit": row["shown"]["commit"]} if row["shown"].get("commit") else {}),
     }
 
 

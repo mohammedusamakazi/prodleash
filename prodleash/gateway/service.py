@@ -24,6 +24,7 @@ from prodleash.redact import HIDDEN, redact
 from prodleash.targets import Target
 
 MINUTES_TO_APPROVE = 30
+MINUTES_TO_PLAN = 60  # a Terraform change that is not planned by then has expired
 CHANGES_PER_HOUR = 5  # past this, a person looks even at changes that are fine one by one
 NEEDED = {Outcome.ALLOW: 0, Outcome.ASK_ONE: 1, Outcome.ASK_TWO: 2}
 
@@ -37,14 +38,19 @@ class Gateway:
     store: Store
     access: Access
     targets: dict[str, Target]
-    api: KubeApi
-    traffic: Traffic
+    api: KubeApi | None  # None: only Terraform targets
+    traffic: Traffic | None
 
     def propose(self, agent: str, body: dict[str, Any]) -> Row:
         # The agent's name comes from its token, whatever the proposal says.
+        name = body.get("target")
+        if name not in self.access.agents[agent].targets or name not in self.targets:
+            raise Refused(f"{agent} may not change {name}")
+        if self.targets[name].terraform:
+            return self._propose_terraform(agent, body)
         proposal = Proposal.model_validate({**body, "agent": agent})
-        if proposal.target not in self.access.agents[agent].targets or proposal.target not in self.targets:
-            raise Refused(f"{agent} may not change {proposal.target}")
+        if self.api is None or self.traffic is None:
+            raise Refused("this gateway is not connected to a cluster")
         content = proposal.patch or proposal.manifest or {}
         if redact(content) != content:
             raise Refused("the proposal seems to contain a secret value; refer to a Secret object instead")
@@ -54,6 +60,40 @@ class Gateway:
             return self._save(proposal, plan, decision)
         except psycopg.errors.UniqueViolation:
             raise Refused("another change to this object is still open") from None
+
+    def _propose_terraform(self, agent: str, body: dict[str, Any]) -> Row:
+        """Only takes it in. The target's planner fetches the code, plans it and decides."""
+        from prodleash.terraform.plan import TerraformProposal  # it builds on this module
+
+        proposal = TerraformProposal.model_validate({**body, "agent": agent})
+        target = self.targets[proposal.target]
+        row: Row = {
+            "agent": agent, "version": self.access.agents[agent].version, "action": "terraform apply",
+            "target": proposal.target, "object": f"terraform//{proposal.target}",
+            "proposal": proposal.model_dump_json(), "change_hash": "", "live_uid": None,
+            "shown": Jsonb(plain(redact({
+                "operation": "terraform", "commit": proposal.commit,
+                "reasons": [], "facts": {}, "reaches": [],
+                "agent_reason": proposal.reason, "resources": [], "lines": [], "left_out": 0,
+            }))),
+            "environment": target.environment.value, "impact": Impact.I3.name,
+            "outcome": Outcome.BLOCK.name, "policy": POLICY_VERSION, "status": "planning",
+        }  # fmt: skip
+        row["seal"] = seal(row)
+        try:
+            with self.store.transaction() as db:
+                expire(db)
+                if stopped_by(db):
+                    raise Refused("a person has stopped all agent changes")
+                saved = _insert(db, row, MINUTES_TO_PLAN)
+                about = {"agent": agent, "target": proposal.target, "commit": proposal.commit}
+                record(
+                    db, "proposed",
+                    {"change": saved["id"], **about, "agent_reason_unverified": proposal.reason},
+                )  # fmt: skip
+        except psycopg.errors.UniqueViolation:
+            raise Refused("another change to this target is still open") from None
+        return saved
 
     def _save(self, proposal: Proposal, plan: Plan, decision: Decision) -> Row:
         reasons = list(decision.reasons)
@@ -111,14 +151,7 @@ class Gateway:
                 "status": status,
             }
             row["seal"] = seal(row)
-            columns = ", ".join(row)
-            values = ", ".join(f"%({c})s" for c in row)
-            saved = db.execute(
-                f"insert into changes ({columns}, expires_at)"
-                f" values ({values}, now() + %(wait)s * interval '1 minute') returning *",
-                {**row, "wait": MINUTES_TO_APPROVE},
-            ).fetchone()
-            assert saved
+            saved = _insert(db, row, MINUTES_TO_APPROVE)
             about = {
                 k: row[k] for k in ("agent", "target", "object", "environment", "impact", "outcome", "seal")
             }
@@ -200,6 +233,17 @@ SEALED = (
 )
 
 
+def _insert(db: Any, row: Row, minutes: int) -> Row:
+    columns = ", ".join(row)
+    values = ", ".join(f"%({c})s" for c in row)
+    saved: Row = db.execute(
+        f"insert into changes ({columns}, expires_at)"
+        f" values ({values}, now() + %(wait)s * interval '1 minute') returning *",
+        {**row, "wait": minutes},
+    ).fetchone()
+    return saved
+
+
 def seal(row: Row) -> str:
     """What an approval covers: the exact proposal and result, the live object, the decision and the rules."""
     body = json.dumps({k: row[k] for k in SEALED}, sort_keys=True)
@@ -217,14 +261,17 @@ def _shown(proposal: Proposal, plan: Plan, reasons: list[str]) -> dict[str, Any]
         "agent_reason": proposal.reason,
         "lines": [] if proposal.operation == "delete" else differences(before, after),
     }
-    cleaned: dict[str, Any] = _plain(redact(shown))
+    cleaned: dict[str, Any] = plain(redact(shown))
     return cleaned
 
 
-def differences(before: Any, after: Any) -> list[list[str]]:
+def differences(
+    before: Any, after: Any, before_shown: Any = None, after_shown: Any = None
+) -> list[list[str]]:
     """[path, old, new] for every value that differs. A hidden value that changes is still listed."""
     old, new = _leaves(before), _leaves(after)
-    old_shown, new_shown = _leaves(redact(before)), _leaves(redact(after))
+    old_shown = _leaves(redact(before) if before_shown is None else before_shown)
+    new_shown = _leaves(redact(after) if after_shown is None else after_shown)
 
     def show(path: str, raw: dict[str, str], shown: dict[str, str]) -> str:
         return shown.get(path, HIDDEN) if path in raw else ""
@@ -243,12 +290,12 @@ def _leaves(value: Any, path: str = "") -> dict[str, str]:
     return {path: value if isinstance(value, str) else json.dumps(value)}
 
 
-def _plain(value: Any) -> Any:
+def plain(value: Any) -> Any:
     """Makes invisible characters visible, so that text cannot be made to look like something else."""
     if isinstance(value, str):
         return "".join(
             c if c == "\n" or unicodedata.category(c)[0] != "C" else f"\\u{ord(c):04x}" for c in value
         )
     if isinstance(value, list):
-        return [_plain(v) for v in value]
-    return {_plain(k): _plain(v) for k, v in value.items()} if isinstance(value, dict) else value
+        return [plain(v) for v in value]
+    return {plain(k): plain(v) for k, v in value.items()} if isinstance(value, dict) else value

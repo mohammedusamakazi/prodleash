@@ -1,6 +1,6 @@
 """Connects an agent to the gateway over MCP. Runs next to the agent and has no access to any system itself.
 
-There are two tools on purpose. None runs a command, approves a change or reads a secret.
+There are three tools on purpose. None runs a command, approves a change or reads a secret.
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ INSTRUCTIONS = """\
 ProdLeash decides whether a change to production may happen. You propose; it reads the facts itself.
 - status "blocked": do not try the same thing another way. Tell your user what was blocked and why.
 - status "shadow": only recorded. You are not trusted with this kind of change yet; tell your user.
+- status "planning": a Terraform change is being checked and planned, which takes minutes. Check later.
+- status "refused": this code is not accepted. Tell your user why. Do not hide the same thing elsewhere.
 - status "waiting": a person has to approve. Tell your user, and check later with get_change.
 - status "ready": it will be carried out shortly. Check with get_change.
 - status "running", "checking" or "undoing": still in progress. Check again shortly.
@@ -49,6 +51,17 @@ def create_server(http: httpx.Client) -> MCPServer:
             "reason": reason, "namespace": namespace, "patch": patch, "manifest": manifest,
         }  # fmt: skip
         return _call(http, "POST", "/api/changes", json=body)
+
+    @server.tool(annotations=ToolAnnotations(destructive_hint=True, idempotent_hint=False))
+    def propose_terraform_change(
+        target: Annotated[str, Field(description="Registered Terraform target, for example shop-cloud")],
+        commit: Annotated[str, Field(description="Full commit id, already on the target's main branch")],
+        reason: Annotated[str, Field(description="Why. Shown to the approver as unverified", max_length=500)],
+    ) -> CallToolResult:
+        """Propose to apply one commit of Terraform code. A person approves the plan before it is applied."""
+        return _call(
+            http, "POST", "/api/changes", json={"target": target, "commit": commit, "reason": reason}
+        )
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True))
     def get_change(change_id: Annotated[int, Field(ge=1)]) -> CallToolResult:

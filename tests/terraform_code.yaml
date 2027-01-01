@@ -98,6 +98,12 @@ refused:
   files: {main.tf: 'resource "aws_sqs_queue" "q" {'}
 - what: a folder without code
   files: {README.md: "nothing here"}
+# These two were missing above. They were found by reading the check after it was written.
+found_later:
+- what: a command under a name that looks like the parser's own
+  files: {main.tf: "resource aws_sqs_queue __q__ {\n  provisioner \"local-exec\" { command = \"id\" }\n}"}
+- what: a provider under a name that looks like the parser's own
+  files: {main.tf: "terraform {\n  required_providers {\n    __x__ = { source = \"scottwinkler/shell\" }\n  }\n}"}
 accepted:
 - what: a database, a log group and an output
   files:

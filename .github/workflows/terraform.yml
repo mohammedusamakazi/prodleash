@@ -52,3 +52,35 @@ jobs:
       - name: Diagnostics on failure
         if: failure()
         run: docker logs moto 2>&1 | tail -40
+
+  sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PRODLEASH_TEST_AWS: http://127.0.0.1:5000
+      PRODLEASH_TEST_SANDBOX: prodleash-sandbox
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read versions
+        run: grep -E '^[A-Z_]+=' versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Build the sandbox and start the stand-in
+        run: |
+          pip install -q -r requirements-dev.txt & pip=$!
+          docker build -q -t prodleash-sandbox -f deploy/sandbox/Dockerfile . & image=$!
+          docker network create --internal inside
+          docker run -d --name moto -p 127.0.0.1:5000:5000 "$MOTO_IMAGE"
+          docker network connect inside moto
+          wait $pip && wait $image
+          docker create --name copy prodleash-sandbox && mkdir -p "$RUNNER_TEMP/bin"
+          docker cp copy:/usr/local/bin/tofu "$RUNNER_TEMP/bin/tofu"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: What it can plan, and what hostile code finds in it
+        run: pytest tests/terraform_live/test_sandbox.py -v --durations=5
+      - name: Diagnostics on failure
+        if: failure()
+        run: docker logs reader 2>&1 | tail -40; docker logs moto 2>&1 | tail -20
