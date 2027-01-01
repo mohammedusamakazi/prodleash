@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, ClassVar
 
 from prodleash.autonomy import BAD, Level, outcome_for
 from prodleash.gateway.service import NEEDED, seal
@@ -35,10 +35,94 @@ class Void(RuntimeError):
 
 
 @dataclass(frozen=True)
-class Executor:
+class Worker:
+    """What every executor does, whatever it changes."""
+
     store: Store
     target_name: str
     target: Target
+
+    lost_minutes: ClassVar[int] = 10  # a change that shows no progress for so long has lost its executor
+
+    def _claim(self) -> tuple[Row, list[Row]] | None:
+        with self.store.transaction() as db:
+            # One change at a time per target. Otherwise a problem could be blamed on the wrong one.
+            db.execute("select pg_advisory_xact_lock(hashtextextended(%s, 1))", (self.target_name,))
+            expire(db)
+            lost = db.execute(
+                "update changes set status = 'unclear', result = 'the executor stopped half-way'"
+                " where target = %s and status in ('running', 'checking', 'undoing')"
+                " and started_at < now() - %s * interval '1 minute' returning id",
+                (self.target_name, self.lost_minutes),
+            ).fetchall()
+            for item in lost:
+                record(db, "unclear", {"change": item["id"], "result": "the executor stopped half-way"})
+            if stopped_by(db):
+                return None
+            busy = db.execute(
+                "select 1 from changes where target = %s and status in ('running', 'checking', 'undoing')",
+                (self.target_name,),
+            ).fetchone()
+            if busy:
+                return None
+            row = db.execute(
+                "update changes set status = 'running', started_at = now() where id = ("
+                " select id from changes where target = %s and status = 'ready' order by id limit 1"
+                " for update skip locked) returning *",
+                (self.target_name,),
+            ).fetchone()
+            if row is None:
+                return None
+            record(db, "started", {"change": row["id"], "seal": row["seal"]})
+            return row, db.execute("select * from approvals where change_id = %s", (row["id"],)).fetchall()
+
+    def _approvals(self, row: Row, approvals: list[Row]) -> int:
+        """How many people approved exactly this change."""
+        if row["policy"] != POLICY_VERSION:
+            raise Void("the rules have changed since the decision")
+        if seal(row) != row["seal"]:
+            raise Void("the stored change is not the one that was decided on")
+        return len({a["person"] for a in approvals if a["seal"] == row["seal"]})
+
+    def _level(self, row: Row, environment: Environment) -> Level:
+        """Asked at the last moment, because a person may have said stop."""
+        with self.store.transaction() as db:
+            if stopped_by(db):
+                raise Void("a person has stopped all agent changes")
+            level = level_of(db, Key.of({**row, "environment": environment.value}))
+        if level is Level.SHADOW:
+            raise Void("the agent is no longer trusted with this kind of change")
+        return level
+
+    @staticmethod
+    def _enough(required: Outcome, people: int) -> None:
+        if required is Outcome.BLOCK:
+            raise Void("the change is blocked")
+        if people < NEEDED[required]:
+            raise Void(f"it needs {NEEDED[required]} approvals and has {people}")
+
+    def _progress(self, row: Row, status: str, result: str) -> None:
+        with self.store.transaction() as db:
+            db.execute(
+                "update changes set status = %s, result = %s, started_at = now() where id = %s",
+                (status, result, row["id"]),
+            )
+            record(db, status, {"change": row["id"], "seal": row["seal"], "result": result})
+
+    def _finish(self, row: Row, status: str, result: str) -> tuple[int, str, str]:
+        with self.store.transaction() as db:
+            lock(db, Key.of(row))  # before the audit lock, in the same order as everywhere else
+            db.execute(
+                "update changes set status = %s, result = %s where id = %s", (status, result, row["id"])
+            )
+            record(db, status, {"change": row["id"], "seal": row["seal"], "result": result})
+            if status in BAD:
+                demote(db, row, status)
+        return row["id"], status, result
+
+
+@dataclass(frozen=True)
+class Executor(Worker):
     api: KubeApi
     traffic: Traffic
     clock: Callable[[], float] = time.monotonic
@@ -125,44 +209,8 @@ class Executor:
                 return reading
             self.sleep(2)
 
-    def _claim(self) -> tuple[Row, list[Row]] | None:
-        with self.store.transaction() as db:
-            # One change at a time per target. Otherwise a problem could be blamed on the wrong one.
-            db.execute("select pg_advisory_xact_lock(hashtextextended(%s, 1))", (self.target_name,))
-            expire(db)
-            lost = db.execute(
-                "update changes set status = 'unclear', result = 'the executor stopped half-way'"
-                " where target = %s and status in ('running', 'checking', 'undoing')"
-                " and started_at < now() - interval '10 minutes' returning id",
-                (self.target_name,),
-            ).fetchall()
-            for item in lost:
-                record(db, "unclear", {"change": item["id"], "result": "the executor stopped half-way"})
-            if stopped_by(db):
-                return None
-            busy = db.execute(
-                "select 1 from changes where target = %s and status in ('running', 'checking', 'undoing')",
-                (self.target_name,),
-            ).fetchone()
-            if busy:
-                return None
-            row = db.execute(
-                "update changes set status = 'running', started_at = now() where id = ("
-                " select id from changes where target = %s and status = 'ready' order by id limit 1"
-                " for update skip locked) returning *",
-                (self.target_name,),
-            ).fetchone()
-            if row is None:
-                return None
-            record(db, "started", {"change": row["id"], "seal": row["seal"]})
-            return row, db.execute("select * from approvals where change_id = %s", (row["id"],)).fetchall()
-
     def _check(self, row: Row, approvals: list[Row]) -> tuple[Proposal, Plan]:
-        if row["policy"] != POLICY_VERSION:
-            raise Void("the rules have changed since the decision")
-        if seal(row) != row["seal"]:
-            raise Void("the stored change is not the one that was decided on")
-        people = {a["person"] for a in approvals if a["seal"] == row["seal"]}
+        people = self._approvals(row, approvals)
         proposal = Proposal.model_validate_json(row["proposal"])
         if proposal.target != self.target_name:
             raise Void("the change belongs to another target")
@@ -176,38 +224,10 @@ class Executor:
             raise Void("the live object has changed since the decision")
         if plan.environment is Environment.PROD and row["environment"] != Environment.PROD:
             raise Void("the change now reaches production")
-        with self.store.transaction() as db:
-            if stopped_by(db):
-                raise Void("a person has stopped all agent changes")
-            level = level_of(db, Key.of({**row, "environment": plan.environment.value}))
-        if level is Level.SHADOW:
-            raise Void("the agent is no longer trusted with this kind of change")
+        level = self._level(row, plan.environment)
         earned = outcome_for(level, decision.impact, plan.environment, self.target.unattended)
-        required = max(earned, Outcome[row["outcome"]])
-        if required is Outcome.BLOCK:
-            raise Void("the change is blocked")
-        if len(people) < NEEDED[required]:
-            raise Void(f"it needs {NEEDED[required]} approvals and has {len(people)}")
+        self._enough(max(earned, Outcome[row["outcome"]]), people)
         return proposal, plan
-
-    def _progress(self, row: Row, status: str, result: str) -> None:
-        with self.store.transaction() as db:
-            db.execute(
-                "update changes set status = %s, result = %s, started_at = now() where id = %s",
-                (status, result, row["id"]),
-            )
-            record(db, status, {"change": row["id"], "seal": row["seal"], "result": result})
-
-    def _finish(self, row: Row, status: str, result: str) -> tuple[int, str, str]:
-        with self.store.transaction() as db:
-            lock(db, Key.of(row))  # before the audit lock, in the same order as everywhere else
-            db.execute(
-                "update changes set status = %s, result = %s where id = %s", (status, result, row["id"])
-            )
-            record(db, status, {"change": row["id"], "seal": row["seal"], "result": result})
-            if status in BAD:
-                demote(db, row, status)
-        return row["id"], status, result
 
 
 def write(api: KubeApi, proposal: Proposal, plan: Plan) -> dict[str, Any] | None:

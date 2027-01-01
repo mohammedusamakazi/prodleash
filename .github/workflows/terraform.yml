@@ -56,7 +56,18 @@ jobs:
   sandbox:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: [sandbox, apply]
+    services:
+      postgres:
+        image: postgres:17.12-trixie
+        env: {POSTGRES_PASSWORD: ci-only}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 15
     env:
+      PRODLEASH_DATABASE_URL: postgresql://postgres:ci-only@localhost:5432/postgres
       PRODLEASH_TEST_AWS: http://127.0.0.1:5000
       PRODLEASH_TEST_SANDBOX: prodleash-sandbox
     steps:
@@ -79,8 +90,8 @@ jobs:
           docker create --name copy prodleash-sandbox && mkdir -p "$RUNNER_TEMP/bin"
           docker cp copy:/usr/local/bin/tofu "$RUNNER_TEMP/bin/tofu"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: What it can plan, and what hostile code finds in it
-        run: pytest tests/terraform_live/test_sandbox.py -v --durations=5
+      - name: The real sandbox
+        run: pytest tests/terraform_live/test_${{ matrix.tests }}.py -v --durations=5
       - name: Diagnostics on failure
         if: failure()
-        run: docker logs reader 2>&1 | tail -40; docker logs moto 2>&1 | tail -20
+        run: for box in reader planner executor; do docker logs $box 2>&1 | tail -40; done; docker logs moto 2>&1 | tail -20

@@ -17,7 +17,7 @@ import signal
 import sys
 import time
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import psycopg
 from pydantic import Field, ValidationError
@@ -50,6 +50,10 @@ class Request(Strict):
     change: Change
     facts: Facts  # typed in; the `plan` command reads them from a cluster instead
     agent_reason: str = Field(default="", max_length=500)
+
+
+if TYPE_CHECKING:
+    from prodleash.terraform.plan import Sandbox
 
 
 def _decide(args: argparse.Namespace) -> int:
@@ -138,20 +142,28 @@ def _execute(args: argparse.Namespace) -> int:
     if args.target not in targets:
         raise Refused(f"target {args.target} is not registered")
     if targets[args.target].terraform:
-        raise Refused("carrying out Terraform changes is not built yet")
+        from prodleash.terraform.executor import TerraformExecutor
+        from prodleash.terraform.repository import fetch
+
+        target = targets[args.target]
+        return _work(TerraformExecutor(_database(), args.target, target, _sandbox(), fetch), args.once)
     return _work(Executor(_database(), args.target, targets[args.target], *connect()), args.once)
 
 
 def _plan_terraform(args: argparse.Namespace) -> int:
-    from prodleash.terraform.plan import Sandbox
     from prodleash.terraform.planner import Planner
     from prodleash.terraform.repository import fetch
 
     target = load_targets(args.targets).get(args.target)
     if target is None or target.terraform is None:
         raise Refused(f"{args.target} is not a registered Terraform target")
-    sandbox = Sandbox(os.environ.get("PRODLEASH_SANDBOX_SOCKET", "/run/sandbox/socket"))
-    return _work(Planner(_database(), args.target, target, sandbox, fetch), args.once)
+    return _work(Planner(_database(), args.target, target, _sandbox(), fetch), args.once)
+
+
+def _sandbox() -> Sandbox:
+    from prodleash.terraform.plan import Sandbox
+
+    return Sandbox(os.environ.get("PRODLEASH_SANDBOX_SOCKET", "/run/sandbox/socket"))
 
 
 class Worker(Protocol):
