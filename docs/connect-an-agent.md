@@ -36,7 +36,7 @@ arguments, and the same `env`:
 
 ```json
 "args": ["run", "-i", "--rm", "-e", "PRODLEASH_URL", "-e", "PRODLEASH_AGENT_TOKEN",
-         "ghcr.io/mohammedusamakazi/prodleash:0.3.0", "mcp"]
+         "ghcr.io/mohammedusamakazi/prodleash:0.3.1", "mcp"]
 ```
 
 An agent that reads the cluster needs its own read-only account. ProdLeash does not provide one.
