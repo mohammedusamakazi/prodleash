@@ -26,7 +26,7 @@ import botocore.session  # type: ignore[import-untyped]
 from botocore.config import Config  # type: ignore[import-untyped]
 
 WORK = Path(os.environ.get("PRODLEASH_WORK", "/work"))
-PLAN_SECONDS, APPLY_SECONDS = 600, 2400
+PLAN_SECONDS, APPLY_SECONDS, STOP_SECONDS = 600, 2400, 60
 KEPT = re.compile(r"(AWS_\w+|PATH|TF_CLI_CONFIG_FILE|SSL_CERT_FILE|HTTPS_PROXY|NO_PROXY)")
 SAVED = "the.plan"
 MAX_DATABASES = 10
@@ -50,8 +50,12 @@ def tofu(
         try:
             code = process.wait(seconds)
         except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+            process.send_signal(signal.SIGINT)  # lets it finish a step, save the state and unlock it
+            try:
+                process.wait(STOP_SECONDS)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
             raise Failed(f"{args[0]} took longer than {seconds} seconds") from None
         out.seek(0), err.seek(0)
         text, problem = out.read().decode(errors="replace"), err.read().decode(errors="replace")

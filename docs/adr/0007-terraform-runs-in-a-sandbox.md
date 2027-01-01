@@ -13,10 +13,13 @@ credentials of the process. Whoever can have a commit planned can therefore try 
 - Terraform runs in a container of its own. It has the cloud credentials, but no database password, no token for the code
   and no ProdLeash settings. To plan, those credentials can only read.
 - Providers are part of the image. Nothing is downloaded.
+- The sandbox sits beside its planner or executor and listens on a socket that only they share. A sandbox with a network
+  address would need protection of its own, because whoever reaches the one for applying can change the cloud.
 
 We ship OpenTofu, because it runs the same code and its licence has no limits on use.
 
 ## Consequences
 - Modules from a registry do not work. They have to be copied into the folder.
 - Some harmless code is refused, such as a file name that is put together from variables.
+- The sandbox shares the network of its neighbour, so the network has to be limited for both.
 - The check is not the only wall. If it misses something, the code finds credentials that can read but not write.

@@ -11,8 +11,8 @@
 ProdLeash is the safety gateway between the two. An agent can propose any change. Code works out what it would really do,
 then allows it, asks a person, or blocks it. Afterwards it watches, and undoes what made things worse.
 
-> **Status: early development.** On Kubernetes the whole path works. Terraform and pipeline changes are judged and
-> recorded, but never carried out. See the [roadmap](#roadmap).
+> **Status: early development.** On Kubernetes the whole path works. [Terraform changes](docs/terraform.md) are planned
+> and applied too, so far only tested against a stand-in for AWS. Pipeline changes are judged, but never carried out. See the [roadmap](#roadmap).
 
 ## The demo
 
@@ -34,7 +34,8 @@ orders. The agent and the approver follow a [script](deploy/kind/demo.py); every
 | Proposes a change that breaks the shop, and a person approves it by mistake | **Undone** within a minute: the service had no ready pods, and is healthy again |
 | Proposes that kind of change again | **Only recorded:** the bad result cost it its trust for this kind of change |
 
-At the end production still holds 1000 orders, and the audit log is intact.
+At the end production still holds 1000 orders, and the audit log is intact. A [second demo](docs/terraform.md#how-it-is-tested)
+does the same for Terraform, with a database that a "harmless rename" would delete.
 
 ## The problem
 
@@ -142,6 +143,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 | 2 minutes | [Problem and value](docs/problem-and-value.md) |
 | 10 minutes | [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md) |
 | An agent to connect | [Connect an agent](docs/connect-an-agent.md), [approvals](docs/approvals.md) and [company sign-in](docs/company-sign-in.md) |
+| Terraform code | [Terraform changes](docs/terraform.md) |
 | An agent to read | [Pipeline Doctor](examples/pipeline_doctor), and what happens when its model is talked round |
 | Longer | [How changes are labelled](docs/labelling.md), [results](docs/results.md), [design decisions](docs/adr/README.md), [the rules](prodleash/analyze) |
 
@@ -151,7 +153,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 |---|---|---|
 | 0 | Threat model, labelled changes, baselines | Done |
 | 1 | Impact check, policy, audit log, shadow mode | Done |
-| 2 | Live facts, agent connection (MCP), approvals, executor | Done for Kubernetes |
+| 2 | Live facts, agent connection (MCP), approvals, executor | Done for Kubernetes, and for Terraform on AWS, not yet tried with a real account |
 | 3 | [Verification and undo](docs/verify-and-undo.md), [earned autonomy](docs/earned-autonomy.md) | Done for Kubernetes, except approving in Slack |
 | 4 | [Pipeline Doctor](examples/pipeline_doctor), a demo agent | Works in shadow mode. With a [small open model](examples/pipeline_doctor/README.md#on-builds-that-really-failed) it found the cause of 23 of 28 real failures, but only 3 of 8 in two other repositories, and repaired few. ProdLeash blocked bad fixes and missed two, which it now catches |
 | 5 | Demo video, releases, [Helm chart](docs/install.md) | Done for Kubernetes |

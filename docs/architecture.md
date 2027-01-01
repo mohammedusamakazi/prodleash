@@ -12,7 +12,7 @@ flowchart LR
   LIVE["Live systems<br/>Kubernetes · Terraform · GitHub"]:::ext
   subgraph PL["ProdLeash"]
     MCP["Agent connection<br/>MCP, typed proposals"]:::built
-    COL["Dry run and live facts<br/>Kubernetes only so far"]:::built
+    COL["Dry run and live facts<br/>Kubernetes and Terraform"]:::built
     IMP["Impact check"]:::built
     POL["Policy"]:::built
     AUD[("Audit log<br/>hash chain")]:::built
@@ -31,8 +31,8 @@ flowchart LR
 ```
 ## The two ways to run it
 - **Shadow mode on the command line:** you give it a change, it decides and records. Nothing is executed. This is the only
-  way for Terraform and pipelines so far.
-- **The gateway, for Kubernetes:** agents propose over MCP, and approved changes are carried out. The steps are in
+  way for pipelines so far.
+- **The gateway, for Kubernetes and [Terraform](terraform.md):** agents propose over MCP, and approved changes are carried out. The steps are in
   [approvals.md](approvals.md), and the installation in [install.md](install.md).
 
 ## How the impact is worked out
@@ -66,8 +66,9 @@ needs a person unless the target is marked `unattended` ([why](adr/0006-a-person
 | Secret removal | Cleans text before it is stored or shown | `prodleash/redact.py` | Built |
 | Live facts | Exact result, traffic, dependents and stored data, read from a cluster ([more](live-facts.md)) | `prodleash/live/` | Built for Kubernetes |
 | Gateway | Takes proposals over HTTP, decides, stores, collects approvals ([more](approvals.md)) | `prodleash/gateway/` | Built |
-| Executor | One per target. Decides again, then writes exactly what was approved | `prodleash/executor.py` | Built for Kubernetes |
-| Agent connection | Two MCP tools: propose, and look up ([more](connect-an-agent.md)) | `prodleash/mcp_server.py` | Built |
+| Terraform planner and sandbox | Checks a commit, and plans it where it finds nothing to steal ([more](terraform.md)) | `prodleash/terraform/` | Built for AWS |
+| Executor | One per target. Decides again, then writes exactly what was approved | `prodleash/executor.py`, `prodleash/terraform/executor.py` | Built for Kubernetes and Terraform |
+| Agent connection | Three MCP tools: propose for Kubernetes or Terraform, and look up ([more](connect-an-agent.md)) | `prodleash/mcp_server.py` | Built |
 | Verify and undo | Watches health after a change, and takes it back if something got worse ([more](verify-and-undo.md)) | `prodleash/live/health.py`, `prodleash/undo.py` | Built for Kubernetes |
 | Earned autonomy | A record per agent version, kind of change and environment, and the stop switch ([more](earned-autonomy.md)) | `prodleash/autonomy.py`, `prodleash/gateway/trust.py` | Built |
 
@@ -86,7 +87,8 @@ A review before the first merge tried 45 inputs that no test covered. 33 did not
 although every check was green. Reviews since then found more, for example a disk that is deleted by giving it a new
 owner. All are fixed and kept as tests, many in `tests/test_hostile_input.py`. Expect more like them.
 
-- Terraform and pipeline facts are still typed in by hand, so those decisions are only as good as their input.
+- Pipeline facts are still typed in by hand, so those decisions are only as good as their input.
+- For Terraform, use is not measured, so everything counts as in use. Only the connections of a database are shown.
 - Facts describe a whole Terraform plan, not each resource in it.
 - Terraform rules cover common AWS types. Other clouds fall back to "not recognised", which is strict.
 - A changed setting or field needs a rule that knows it is harmless. Such a rule can be wrong: a name like `CACHE_TTL` says
