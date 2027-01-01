@@ -29,6 +29,17 @@
       }
     },
     "secretName": {"type": "string", "minLength": 1},
+    "oidc": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "issuer": {"type": "string", "pattern": "^(https://.+)?$"},
+        "clientId": {"type": "string"},
+        "publicUrl": {"type": "string", "pattern": "^(https://.+|http://localhost(:[0-9]+)?)?$"}
+      },
+      "if": {"properties": {"issuer": {"minLength": 1}}, "required": ["issuer"]},
+      "then": {"properties": {"clientId": {"minLength": 1}, "publicUrl": {"minLength": 1}}}
+    },
     "ingress": {
       "if": {"properties": {"enabled": {"const": true}}},
       "then": {

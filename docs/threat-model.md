@@ -39,7 +39,7 @@ flowchart LR
 | T5 | The agent claims the wrong environment | The environment comes from the registered target, the object must belong to it, and a change that reaches outside it is judged as production | 1, 2 |
 | T6 | A change is altered after approval | The approval covers the hash of the change, the live version and the policy version | 2 |
 | T7 | Terraform runs hostile code during planning | Sandbox without write credentials, allow-listed providers and modules, restricted network, no `external` data sources or provisioners | 2, **not built** |
-| T8 | An approval is replayed or forged | Single use, expiring, tied to a known person who did not start the agent | 2 and 3 |
+| T8 | An approval is replayed or forged | Single use, expiring, tied to a known person who did not start the agent. With [company sign-in](company-sign-in.md), two approvals also mean two company accounts | 2 and 3 |
 | T9 | The agent words the approval request to mislead | Code writes the facts; the agent's reason is shown apart and marked unverified | 2 |
 | T10 | A harmful change is split into small ones | A person is asked after five changes an hour by one agent to one target. Changes are not yet assessed together | 2 |
 | T11 | Secrets leak through plans or logs | Sensitive values removed before storage or display | 1 |

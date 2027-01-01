@@ -117,12 +117,16 @@ def _database() -> Store:
 def _serve(args: argparse.Namespace) -> int:
     import uvicorn
 
+    from prodleash.gateway.oidc import Provider
     from prodleash.gateway.web import create_app, session_secret
 
     store = _database()
     store.create_tables()
-    gateway = Gateway(store, load_access(args.access), load_targets(args.targets), *connect())
-    app = create_app(gateway, Sessions(session_secret()), secure_cookie=not args.local)
+    access, provider = load_access(args.access), Provider.from_environment()
+    if provider is None and any(not p.password for p in access.people.values()):
+        raise ValueError("people with a company account need PRODLEASH_OIDC_ISSUER to be set")
+    gateway = Gateway(store, access, load_targets(args.targets), *connect())
+    app = create_app(gateway, Sessions(session_secret()), secure_cookie=not args.local, provider=provider)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning", server_header=False)
     return 0
 
