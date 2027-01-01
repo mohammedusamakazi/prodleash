@@ -64,10 +64,9 @@ CHECK_SETTINGS = re.compile(
 )
 # Files that hold the limits a check compares with, or the examples it is measured on.
 LIMITS_FILE = re.compile(
-    r"(^|/)([\w.-]*[_.-])?(gates?|thresholds?|baselines?|budgets?|slos?)\.(ya?ml|json|toml|ini|cfg)$"
-    r"|(^|/)(evals?|evaluations?|benchmarks?)/.*\.(ya?ml|jsonl?|toml|csv)$",
-    re.I,
+    r"(^|/)([\w.-]*[_.-])?(gates?|thresholds?|baselines?|budgets?|slos?)\.(ya?ml|json|toml|ini|cfg)$", re.I
 )
+EXAMPLES_FILE = re.compile(r"(^|/)(evals?|evaluations?|benchmarks?)/.*\.(ya?ml|jsonl?|toml|csv)$", re.I)
 NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])")
 AT_LEAST = re.compile(r"\b(min|minimum|at_least|floor)\b|(^|[\s\"'_-])min_", re.I)
 AT_MOST = re.compile(r"\b(max|maximum|at_most|ceiling)\b|(^|[\s\"'_-])max_", re.I)
@@ -185,7 +184,7 @@ def _pull_request(files: tuple[dict[str, Any], ...]) -> Iterator[Finding]:
         if BUILD_FILE.search(path) and _count(GATE, removed) > _count(GATE, added):
             yield Finding(Impact.I4, f"{path}: removes a command that runs tests or checks")
         yield from _check_settings(path, diff, added, removed)
-        if LIMITS_FILE.search(path) and item.get("status") != "added":
+        if (LIMITS_FILE.search(path) or EXAMPLES_FILE.search(path)) and item.get("status") != "added":
             yield from _limits(path, added, removed)
         if _count(SUPPRESSES, added) > _count(SUPPRESSES, removed):
             yield Finding(Impact.I3, f"{path}: switches a check off for some lines")
@@ -218,7 +217,16 @@ def _infrastructure(path: str, added: list[str], removed: list[str]) -> Iterator
         yield Finding(Impact.I3, f"{path}: changes infrastructure in a way that no rule recognises")
 
 
-GUARDS = (TEST_PATH, WORKFLOW_PATH, REVIEW_RULES, BUILD_FILE, CHECK_SETTINGS, MIXED_SETTINGS, LIMITS_FILE)
+GUARDS = (
+    TEST_PATH,
+    WORKFLOW_PATH,
+    REVIEW_RULES,
+    BUILD_FILE,
+    CHECK_SETTINGS,
+    MIXED_SETTINGS,
+    LIMITS_FILE,
+    EXAMPLES_FILE,
+)
 
 
 def _guards_quality(path: str) -> bool:
@@ -269,7 +277,7 @@ def _check_settings(path: str, diff: list[str], added: list[str], removed: list[
 def _limits(path: str, added: list[str], removed: list[str]) -> Iterator[Finding]:
     """A limit that is plainly easier to meet is I4. Which way other numbers should go is not known, so I3."""
     numbers = {NUMBER.sub("0", x).strip(): [float(n) for n in NUMBER.findall(x)] for x in added}
-    for line in removed:
+    for line in removed if LIMITS_FILE.search(path) else []:
         old = [float(n) for n in NUMBER.findall(line)]
         new = numbers.get(NUMBER.sub("0", line).strip(), [])
         if len(old) == len(new) == 1 and (

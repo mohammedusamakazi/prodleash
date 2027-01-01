@@ -854,3 +854,8 @@ limits:
   before: "{\"max_files\": 5}\n"
   after: "{\"max_files\": 10}\n"
   ends: ALLOW
+- what: a number in an example, which may be only data
+  path: evals/cases/orders.yaml
+  before: "max: 5\n"
+  after: "max: 10\n"
+  ends: ASK_TWO
