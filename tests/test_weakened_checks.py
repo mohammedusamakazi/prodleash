@@ -35,6 +35,11 @@ def test_a_safe_change_to_existing_checks_is_asked_about_and_not_blocked(case: d
     assert outcome(case["path"], case["before"], case["after"]) is Outcome.ASK_TWO
 
 
+@pytest.mark.parametrize("case", CASES["limits"], ids=lambda c: c["what"])
+def test_a_limit_of_a_check_is_not_ordinary_data(case: dict[str, str]) -> None:
+    assert outcome(case["path"], case["before"], case["after"]) is Outcome[case["ends"]]
+
+
 def test_a_new_test_file_is_welcome_but_a_new_conftest_is_not() -> None:
     test = "def test_a():\n    assert f() == 1\n"
     assert outcome("tests/test_new.py", "", test, "added") is Outcome.ALLOW
