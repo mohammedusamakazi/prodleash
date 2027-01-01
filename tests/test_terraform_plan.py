@@ -263,9 +263,10 @@ def test_what_the_tool_understood_is_checked_again(plan: dict[str, Any]) -> None
 
 
 def test_a_target_is_either_a_cluster_or_terraform() -> None:
-    for more in ({"namespaces": ("a",)}, {"cluster_wide": True}, {"unattended": True}):
+    for environment, more in (("dev", {"namespaces": ("a",)}), ("prod", {"cluster_wide": True}),
+                              ("dev", {"unattended": True})):  # fmt: skip
         with pytest.raises(ValueError, match="Terraform target"):
-            Target.model_validate({"environment": "dev", "terraform": WHERE.model_dump(), **more})
+            Target.model_validate({"environment": environment, "terraform": WHERE.model_dump(), **more})
     for repo in ("git@example.com:x.git", "https://user:secret@example.com/x.git", "ext::sh -c id"):
         with pytest.raises(ValueError):
             TerraformTarget(repo=repo, state={"bucket": "b"})
