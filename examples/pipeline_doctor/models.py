@@ -69,6 +69,8 @@ class Ollama:
             response = self._http.post("/api/chat", json=body)
         except httpx.ReadTimeout:
             raise NoAnswer("no answer in time") from None
+        if response.is_server_error:  # it gave up on this question; the next one may work
+            raise NoAnswer(f"the model server failed with {response.status_code}")
         response.raise_for_status()  # a missing model stops the run; it is not a wrong answer
         reply = response.json()
         if reply.get("done_reason") != "stop":

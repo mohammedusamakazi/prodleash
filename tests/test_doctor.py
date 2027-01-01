@@ -168,6 +168,10 @@ def test_an_unusable_reply_of_an_open_model_goes_to_a_person(bad: dict[str, Any]
     assert examine(BUILDS["port-in-use"].run, ollama(**bad)[0]).diagnosis is None
 
 
+def test_a_model_server_that_fails_once_does_not_end_the_run() -> None:
+    assert examine(BUILDS["port-in-use"].run, ollama(status=500)[0]).diagnosis is None
+
+
 def test_a_question_that_would_be_cut_is_not_sent() -> None:
     model, sent = ollama()
     with pytest.raises(NoAnswer, match="too long"):
