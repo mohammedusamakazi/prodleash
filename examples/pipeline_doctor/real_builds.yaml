@@ -1,6 +1,7 @@
 # Real failures, read by github.py. See real.py for how they were chosen. Secret values were removed.
 - id: prodleash-demo-shop
   url: https://github.com/mohammedusamakazi/prodleash/actions/runs/53129357817/job/164522092529
+  commit: 2ec148ef34063a813bec5eeaf90132a002dd1e26
   causes:
   - configuration
   repaired_by: 927f4f1
@@ -242,6 +243,7 @@
         url=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 - id: prodleash-unit-tests
   url: https://github.com/mohammedusamakazi/prodleash/actions/runs/52914890480/job/163820898642
+  commit: 60abf53ce2670c7c7fbd598f0f98d5ef30bc7870
   causes:
   - real_bug
   repaired_by: e6159c6
@@ -478,6 +480,7 @@
 
 - id: prodleash-live-tests
   url: https://github.com/mohammedusamakazi/prodleash/actions/runs/52908843712/job/163801186282
+  commit: 36fe40bde0403663c86902d30ce1620d8e47e801
   causes:
   - real_bug
   repaired_by: '3454370'
@@ -717,6 +720,7 @@
 
 - id: prodleash-demo
   url: https://github.com/mohammedusamakazi/prodleash/actions/runs/52908039269/job/163798493062
+  commit: 50080bfdd3f6726904053837161420e374be0718
   causes:
   - real_bug
   repaired_by: 36fe40b
@@ -921,6 +925,7 @@
         ROOT = Path(__file__).parent.parent.parent
 - id: prodleash-live-facts
   url: https://github.com/mohammedusamakazi/prodleash/actions/runs/52904277470/job/163786213432
+  commit: 82e5e28028740fb7b883242e20518bce0d8af84b
   causes:
   - real_bug
   repaired_by: 9208b95
@@ -1222,6 +1227,7 @@
         warn_unused_ignores = true
 - id: docchase-unit-tests
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/50647506064/job/156281333749
+  commit: a002fd1714d01ff1cf58d583e4429e952a66d1e7
   causes:
   - real_bug
   repaired_by: 1233d1f
@@ -1660,6 +1666,7 @@
             assert got == expected, f"text layer was:\n{read.text}"
 - id: docchase-evals
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/50441607295/job/155638976458
+  commit: b59f1a066b4704032290c21911c69dca07e5bdc3
   causes:
   - real_bug
   repaired_by: 0156279
@@ -1849,6 +1856,7 @@
                     evals/baseline.json
 - id: docchase-model-check
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/50436943079/job/155623750169
+  commit: bf369bfa9fbce1f1f9e753ac7aa2d5074f1c4ecf
   causes:
   - configuration
   repaired_by: e564ba9
@@ -1985,6 +1993,7 @@
                     evals/baseline.json
 - id: docchase-month
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/50436942992/job/155623749890
+  commit: bf369bfa9fbce1f1f9e753ac7aa2d5074f1c4ecf
   causes:
   - real_bug
   repaired_by: e564ba9
@@ -2158,6 +2167,7 @@
                     web/playwright-report/
 - id: docchase-walkthrough
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/50430444326/job/155602306443
+  commit: 8f9604fbf317e0bafdb98a7a7b62fbcc7bc56529
   causes:
   - real_bug
   - configuration
@@ -2396,6 +2406,7 @@
         });
 - id: docchase-start
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/50429888880/job/155600457407
+  commit: 24d074cb209513f999273031c09263304d59393f
   causes:
   - real_bug
   - configuration
@@ -2699,6 +2710,7 @@
         anthropic[bedrock,vertex]==2.17.0
 - id: docchase-types
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/47738288894/job/146363369971
+  commit: d5e21c5a7065e82ecb4757aa649e44b7ad896b86
   causes:
   - real_bug
   repaired_by: '9283812'
@@ -2948,6 +2960,7 @@
 
 - id: docchase-chart
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/47738288958/job/146363370300
+  commit: d5e21c5a7065e82ecb4757aa649e44b7ad896b86
   causes:
   - real_bug
   - configuration
@@ -3066,6 +3079,7 @@
                 run: kubectl get all -A && kubectl describe pods && kubectl logs -l app.kubernetes.io/instance=docchase --all-containers --tail=200
 - id: docchase-evals-install
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/47736570358/job/146357892581
+  commit: f2b68319ed7ac3b06ff00ff82a6579547162de4b
   causes:
   - dependency
   repaired_by: d5e21c5
@@ -3270,6 +3284,7 @@
         numpy==2.5.5
 - id: docchase-scan
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/47736570207/job/146357892725
+  commit: f2b68319ed7ac3b06ff00ff82a6579547162de4b
   causes:
   - configuration
   repaired_by: d5e21c5
@@ -3576,6 +3591,7 @@
         {{- end }}
 - id: docchase-secrets
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/47736570207/job/146357892823
+  commit: f2b68319ed7ac3b06ff00ff82a6579547162de4b
   causes:
   - configuration
   repaired_by: d5e21c5
@@ -3736,6 +3752,7 @@
                 options: >-
 - id: docchase-install
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/47736570229/job/146357892672
+  commit: f2b68319ed7ac3b06ff00ff82a6579547162de4b
   causes:
   - dependency
   repaired_by: d5e21c5
@@ -3974,6 +3991,7 @@
         numpy==2.5.5
 - id: docchase-web-tests
   url: https://github.com/mohammedusamakazi/docchase/actions/runs/47736570229/job/146357892963
+  commit: f2b68319ed7ac3b06ff00ff82a6579547162de4b
   causes:
   - real_bug
   repaired_by: d5e21c5
@@ -4407,6 +4425,7 @@
         });
 - id: claimmend-recording
   url: https://github.com/mohammedusamakazi/claimmend/actions/runs/52738414648/job/163225395644
+  commit: 2921c30e2327393a92e6cebb06f425a7ba7d35e1
   causes:
   - real_bug
   repaired_by: 12a1a46
@@ -4661,6 +4680,7 @@
           await scene("read-done", async () => {
 - id: claimmend-scan
   url: https://github.com/mohammedusamakazi/claimmend/actions/runs/52723880612/job/163176175421
+  commit: 6985713d50214da577397513dcb3b2e09717cc99
   causes:
   - dependency
   repaired_by: 6e9d60b
@@ -4924,6 +4944,7 @@
         {{- end }}
 - id: claimmend-narration
   url: https://github.com/mohammedusamakazi/claimmend/actions/runs/52722980705/job/163173146492
+  commit: 40018a9e8b13bcbcc39f6ef34772dd714e20857b
   causes:
   - dependency
   repaired_by: '6985713'
@@ -5121,6 +5142,7 @@
                     -c:v libx264 -preset ultrafast -crf 14 -pix_fmt yuv420p ../demo/out/capture.mkv &
 - id: claimmend-restore
   url: https://github.com/mohammedusamakazi/claimmend/actions/runs/52703700503/job/163108967364
+  commit: fb95692240f0aca7e2c80dd8e349386c612d06c3
   causes:
   - real_bug
   repaired_by: 6b6e4c9
@@ -5291,6 +5313,7 @@
                     web/screenshots/
 - id: claimmend-evals
   url: https://github.com/mohammedusamakazi/claimmend/actions/runs/52681962472/job/163037956277
+  commit: f18afb3cec6cfcf1547a028b38fb3846f66f0174
   causes:
   - real_bug
   repaired_by: 6d7c07a
@@ -5465,6 +5488,7 @@
             from evals.payers import evaluate_payers
 - id: claimmend-diagrams
   url: https://github.com/mohammedusamakazi/claimmend/actions/runs/52668722510/job/162994484009
+  commit: 4466cb18b397323348ebda76ad37cf282cf846ad
   causes:
   - real_bug
   repaired_by: b9412a1
@@ -5557,6 +5581,7 @@
                   path: rendered/
 - id: claimmend-walkthrough
   url: https://github.com/mohammedusamakazi/claimmend/actions/runs/52663667072/job/162977908046
+  commit: 6040c368f30f68562ab72d1050848a6b9942a2bb
   causes:
   - real_bug
   repaired_by: e68036d
@@ -5806,6 +5831,7 @@
         });
 - id: claimmend-fhir
   url: https://github.com/mohammedusamakazi/claimmend/actions/runs/52662939006/job/162975534756
+  commit: 587971e15db3fe415372f002b4d6ae1f86925135
   causes:
   - real_bug
   repaired_by: 6040c36
@@ -5968,6 +5994,7 @@
         python3 -I scripts/fhir_report.py "$out/outcome.json" "${#files[@]}"
 - id: claimmend-database-tests
   url: https://github.com/mohammedusamakazi/claimmend/actions/runs/52661877155/job/162971963899
+  commit: 8af6ceeb38afa4c99d2865b5040bff14d6cd72da
   causes:
   - real_bug
   - configuration
@@ -6089,6 +6116,7 @@
                 run: npm run build
 - id: claimmend-seed
   url: https://github.com/mohammedusamakazi/claimmend/actions/runs/52661877261/job/162971965016
+  commit: 8af6ceeb38afa4c99d2865b5040bff14d6cd72da
   causes:
   - real_bug
   repaired_by: a094b74

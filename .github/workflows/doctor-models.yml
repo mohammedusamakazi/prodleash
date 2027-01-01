@@ -1,4 +1,4 @@
-# Scores Pipeline Doctor with open models, on GitHub's machine. Reports; never a gate on quality.
+# Scores Pipeline Doctor with open models, on GitHub's machines. Reports; never a gate on quality.
 # Started by hand for every model. A pull request that changes the doctor runs the small one.
 name: doctor-models
 
@@ -14,21 +14,36 @@ permissions:
   contents: read
 
 concurrency:
-  group: doctor-models-${{ github.ref }}
+  group: doctor-models-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   score:
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         model: ${{ fromJSON(github.event_name == 'pull_request' && '["qwen3:1.7b"]' || '["qwen3:1.7b", "qwen3:8b"]') }}
-        builds: [written, real]
+        # Real builds are shared between machines. "again" lets the doctor read more files and answer again.
+        builds:
+          - {name: written, options: ""}
+          - {name: real, options: "--real", part: 1/4}
+          - {name: real, options: "--real", part: 2/4}
+          - {name: real, options: "--real", part: 3/4}
+          - {name: real, options: "--real", part: 4/4}
+          - {name: unseen, options: "--unseen", part: 1/1}
+          - {name: real-again, options: "--real --second-look", part: 1/4}
+          - {name: real-again, options: "--real --second-look", part: 2/4}
+          - {name: real-again, options: "--real --second-look", part: 3/4}
+          - {name: real-again, options: "--real --second-look", part: 4/4}
+          - {name: unseen-again, options: "--unseen --second-look", part: 1/2}
+          - {name: unseen-again, options: "--unseen --second-look", part: 2/2}
     env:
       MODEL: ${{ matrix.model }}
-      REAL: ${{ matrix.builds == 'real' && '--real' || '' }}
+      OPTIONS: ${{ matrix.builds.options }}
+      PART: ${{ matrix.builds.part }}
+      GITHUB_TOKEN: ${{ github.token }}  # reads files of public repositories
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -48,5 +63,45 @@ jobs:
       - name: Score
         shell: bash  # with pipefail, so that tee cannot hide a failure
         run: |
-          python -m examples.pipeline_doctor score $REAL --model "$MODEL" | tee result.txt
-          sed -n '/^Answers from/,$p' result.txt >> "$GITHUB_STEP_SUMMARY"
+          python -m examples.pipeline_doctor score $OPTIONS --model "$MODEL" \
+            ${PART:+--part "$PART" --save answers.jsonl} | tee result.txt
+          if [ -z "$PART" ]; then sed -n '/^Answers from/,$p' result.txt >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Name the answers
+        if: matrix.builds.part
+        id: name
+        run: echo "name=$(echo "$MODEL-${{ matrix.builds.name }}-$PART" | tr ':/' '--')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v6
+        if: matrix.builds.part
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: answers.jsonl
+
+  add-up:
+    needs: score
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: make install
+      - uses: actions/download-artifact@v7
+        with:
+          path: answers
+      - name: One table for each model and set of builds
+        shell: bash
+        run: |
+          cd answers
+          for set in $(ls | sed -E 's/-[0-9]+-[0-9]+$//' | sort -u); do
+            mkdir -p "../sets/$set"
+            for part in "$set"-[0-9]-[0-9]; do cp "$part/answers.jsonl" "../sets/$set/$part.jsonl"; done
+          done
+          cd ..
+          for set in sets/*; do
+            { python -m examples.pipeline_doctor add-up "$set" --model "$(basename "$set")"; echo; } | tee -a table.txt
+          done
+          sed 's/^/    /' table.txt >> "$GITHUB_STEP_SUMMARY"

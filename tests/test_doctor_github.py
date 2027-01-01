@@ -2,21 +2,22 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx
 import pytest
 
-from examples.pipeline_doctor.doctor import Diagnosis, Edit
+from examples.pipeline_doctor.doctor import Diagnosis, Edit, examine
 from examples.pipeline_doctor.github import (
     FILE_CHARS,
     GitHub,
-    examine_job,
-    excerpt,
     job_from,
     named_files,
     step_log,
     tail,
 )  # fmt: skip
-from examples.pipeline_doctor.real import load_real_builds, place, real_table
+from examples.pipeline_doctor.real import UNSEEN, add_up, answer_for, load_real_builds, place, real_table
+from examples.pipeline_doctor.source import Source, excerpt
 
 WORKFLOW = """\
 jobs:
@@ -109,9 +110,9 @@ class Says:
 def test_an_edit_must_also_fit_the_whole_file() -> None:
     (job,) = github().failed_jobs(1)
     find = "def price(a):\n    return a"
-    assert examine_job(job, Says(find)).decision
-    job.full_files["app/price.py"] = PRICE + "\n" + PRICE
-    result = examine_job(job, Says(find))
+    assert examine(job.run, Says(find), source=job.source).decision
+    twice = Source(["app/price.py"], lambda _: PRICE + "\n" + PRICE)
+    result = examine(job.run, Says(find), source=twice)
     assert "more than one place" in result.stopped and result.decision is None
 
 
@@ -158,9 +159,26 @@ def test_real_builds_are_scored_by_the_file_that_repaired_them() -> None:
     builds = load_real_builds()
     assert len({build.id for build in builds}) == len(builds) == 28
     (job,) = github().failed_jobs(1)
-    result = examine_job(job, Says("def price(a):\n    return a"))
+    result = examine(job.run, Says("def price(a):\n    return a"), source=job.source)
     right = builds[0].model_copy(update={"repaired_files": ("app/price.py",)})
     assert place(right, result) == "right file"
     assert place(builds[0], result) == "another file"
-    table = real_table([(right, result), (builds[0], result)], "nobody")
+    table = real_table([answer_for(right, result), answer_for(builds[0], result)], "nobody")
     assert "Proposed a change to another file" in table and "1 of 2" in table
+
+
+def test_answers_from_several_machines_are_added_up(tmp_path: Path) -> None:
+    (job,) = github().failed_jobs(1)
+    result = examine(job.run, Says("def price(a):\n    return a"), source=job.source)
+    lines = [answer_for(build, result).line() for build in load_real_builds(UNSEEN)]
+    (tmp_path / "1.jsonl").write_text("\n".join(lines[:3]) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="not one for each build"):
+        add_up(tmp_path, "nobody")
+    (tmp_path / "2.jsonl").write_text("\n".join(lines[3:]) + "\n", encoding="utf-8")
+    assert f"of {len(lines)}" in add_up(tmp_path, "nobody")
+
+
+def test_unseen_builds_come_from_other_repositories() -> None:
+    known, unseen = load_real_builds(), load_real_builds(UNSEEN)
+    assert not {b.repo for b in known} & {b.repo for b in unseen}
+    assert len({b.id for b in [*known, *unseen]}) == len(known) + len(unseen)

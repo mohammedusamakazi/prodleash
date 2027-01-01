@@ -153,7 +153,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 | 1 | Impact check, policy, audit log, shadow mode | Done |
 | 2 | Live facts, agent connection (MCP), approvals, executor | Done for Kubernetes |
 | 3 | [Verification and undo](docs/verify-and-undo.md), [earned autonomy](docs/earned-autonomy.md) | Done for Kubernetes, except approving in Slack |
-| 4 | [Pipeline Doctor](examples/pipeline_doctor), a demo agent | Works in shadow mode. With a [small open model](examples/pipeline_doctor/README.md#on-builds-that-really-failed) it found the cause of 23 of 28 real failures, but repaired few of them. ProdLeash blocked bad fixes, and missed one |
+| 4 | [Pipeline Doctor](examples/pipeline_doctor), a demo agent | Works in shadow mode. With a [small open model](examples/pipeline_doctor/README.md#on-builds-that-really-failed) it found the cause of 23 of 28 real failures, but only 3 of 8 in two other repositories, and repaired few. ProdLeash blocked bad fixes and missed two, which it now catches |
 | 5 | Demo video, releases, [Helm chart](docs/install.md) | Done for Kubernetes |
 
 Found a way past it? See [SECURITY.md](SECURITY.md).

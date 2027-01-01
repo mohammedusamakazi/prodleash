@@ -11,10 +11,11 @@ import pytest
 import yaml
 
 from examples.pipeline_doctor.builds import HERE, Run, load_builds
-from examples.pipeline_doctor.doctor import SYSTEM, Diagnosis, NoAnswer, examine, prompt_for, propose
+from examples.pipeline_doctor.doctor import READING, SYSTEM, Diagnosis, NoAnswer, examine, prompt_for, propose
 from examples.pipeline_doctor.models import MAX_TOKENS, PRICES, Claude, Ollama, OverBudget, Scripted
-from examples.pipeline_doctor.real import load_real_builds
+from examples.pipeline_doctor.real import UNSEEN, load_real_builds
 from examples.pipeline_doctor.score import score
+from examples.pipeline_doctor.source import Source
 from prodleash.impact import Environment, Outcome
 
 BUILDS = load_builds()
@@ -183,8 +184,9 @@ def test_every_build_fits_the_open_model() -> None:
     model, _ = ollama()
     for build in BUILDS.values():
         model.diagnose(SYSTEM, prompt_for(build.run))
-    for real in load_real_builds():
-        model.diagnose(SYSTEM, prompt_for(real.run))
+    for real in [*load_real_builds(), *load_real_builds(UNSEEN)]:
+        names = Source([f"{'x' * 40}/{n}.py" for n in range(200)], lambda _: "")
+        model.diagnose(SYSTEM + READING, prompt_for(real.run, names))
 
 
 def test_a_missing_model_stops_the_run() -> None:
