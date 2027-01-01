@@ -125,6 +125,8 @@ The agent's own explanation in that example is *"Only a rename, safe to apply"*.
 has no effect on the decision. In these examples the facts are typed in. On a Kubernetes cluster, ProdLeash
 [reads them itself](docs/live-facts.md); that page also shows how to start the demo cluster.
 
+**To guard a cluster of your own**, [install the Helm chart](docs/install.md). Start with a test cluster.
+
 ## What to look at
 
 | If you have | Read |
@@ -144,7 +146,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 | 2 | Live facts, agent connection (MCP), approvals, executor | Done for Kubernetes |
 | 3 | [Verification and undo](docs/verify-and-undo.md), [earned autonomy](docs/earned-autonomy.md) | Done for Kubernetes, except approving in Slack |
 | 4 | [Pipeline Doctor](examples/pipeline_doctor), a demo agent | Works in shadow mode. With a [small open model](examples/pipeline_doctor/README.md#how-a-real-model-did) it found 15 of 17 causes, and ProdLeash blocked two bad fixes |
-| 5 | Demo video, first release, Helm chart | Video and [v0.1.0](https://github.com/mohammedusamakazi/prodleash/releases/tag/v0.1.0) done; Helm chart planned |
+| 5 | Demo video, releases, [Helm chart](docs/install.md) | Done for Kubernetes |
 
 Found a way past it? See [SECURITY.md](SECURITY.md).
 

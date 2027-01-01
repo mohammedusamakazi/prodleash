@@ -1,0 +1,39 @@
+{{- range $name, $target := .Values.targets }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prodleash-executor-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "prodleash.labels" $ | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ $.Release.Name }}, app.kubernetes.io/component: executor-{{ $name }}}
+  template:
+    metadata:
+      labels:
+        {{- include "prodleash.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: executor-{{ $name }}
+      annotations:
+        checksum/targets: {{ include "prodleash.targets" $ | sha256sum }}
+    spec:
+      serviceAccountName: executor-{{ $name }}
+      securityContext: {{ include "prodleash.podSecurity" $ }}
+      # An executor that is told to stop first finishes the change it is carrying out, with its health checks and undo.
+      terminationGracePeriodSeconds: 600
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: executor
+          image: {{ include "prodleash.image" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args: [execute, --target={{ $name }}, --targets=/etc/prodleash/targets/targets.yaml]
+          env: {{- include "prodleash.env" $ | nindent 12 }}
+          securityContext: {{ include "prodleash.containerSecurity" $ }}
+          resources: {{- toYaml $.Values.executor.resources | nindent 12 }}
+          volumeMounts: [{name: targets, mountPath: /etc/prodleash/targets, readOnly: true}]
+      volumes: [{name: targets, configMap: {name: prodleash-targets}}]
+{{- end }}

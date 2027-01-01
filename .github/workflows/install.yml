@@ -1,0 +1,98 @@
+# Builds the image, installs the Helm chart on a throwaway cluster, and plays the whole demo against it. Then it
+# upgrades and removes the installation.
+name: install
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      IMAGE: ghcr.io/mohammedusamakazi/prodleash:ci
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read versions
+        run: grep -E '^[A-Z_]+=' versions.env >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: ${{ env.KUBECTL_VERSION }}
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Check the chart
+        run: |
+          helm lint --strict deploy/helm/prodleash -f config/targets.kind.yaml
+          refused() { if helm template x deploy/helm/prodleash "$@" >/dev/null 2>&1; then echo "accepted: $*"; exit 1; fi; }
+          # It must not install without targets, with a cluster-wide one, or with one namespace in two targets.
+          refused
+          refused --set targets.a.environment=prod,targets.a.cluster_wide=true --set 'targets.a.namespaces={a}'
+          refused --set targets.a.environment=prod,targets.b.environment=dev --set 'targets.a.namespaces={a},targets.b.namespaces={a}'
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+          grep -qx "version: $version" deploy/helm/prodleash/Chart.yaml
+          grep -qx "appVersion: \"$version\"" deploy/helm/prodleash/Chart.yaml
+      - name: Build the image, start the cluster, install the dependencies
+        run: |
+          pip install -q -r requirements-dev.txt & pip=$!
+          docker build -q --build-arg PYTHON_IMAGE="$PYTHON_IMAGE" -t "$IMAGE" . & build=$!
+          curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          sudo install kind /usr/local/bin/kind
+          kind create cluster --image "$KIND_NODE_IMAGE" --wait 120s
+          wait $pip; wait $build
+          kind load docker-image "$IMAGE"
+      - name: Scan the image
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Start the demo shop
+        run: |
+          deploy/kind/shop.sh
+          kubectl port-forward -n monitoring service/prometheus 9090 >/dev/null &
+          . .local/cluster.env
+          python -c "import sys; sys.path.insert(0, '.'); from tests.live.test_cluster import wait_for_traffic; wait_for_traffic()"
+      - name: Install ProdLeash, and play the demo against it
+        run: |
+          . .local/cluster.env
+          python deploy/kind/demo.py --installed --image "$IMAGE" --set image.tag=ci
+      - name: Upgrade it
+        run: |
+          before=$(kubectl get pods -n prodleash -o name | grep executor | sort)
+          start=$SECONDS
+          helm upgrade prodleash deploy/helm/prodleash -n prodleash --reuse-values \
+            --set targets.shop-prod.soak_seconds=15 --wait --timeout 3m
+          # An idle executor stops by itself. Without that, Kubernetes would wait ten minutes and then kill it.
+          [ $((SECONDS - start)) -lt 120 ]
+          [ "$before" != "$(kubectl get pods -n prodleash -o name | grep executor | sort)" ]
+          kubectl exec -n prodleash deployment/prodleash-gateway -- python -m prodleash verify --database
+      - name: Remove it
+        run: |
+          helm uninstall prodleash -n prodleash --wait
+          left=$(kubectl get clusterrole,clusterrolebinding,validatingadmissionpolicy,validatingadmissionpolicybinding,role,rolebinding -A -o name | grep prodleash || true)
+          echo "left over: ${left:-nothing}"
+          [ -z "$left" ]
+          [ "$(kubectl exec -n shop-prod orders-db-0 -- psql -U postgres -Atc 'select count(*) from orders')" = 1000 ]
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get all -A
+          kubectl describe pods -n prodleash | tail -80
+          for d in $(kubectl get deployments -n prodleash -o name); do echo "== $d"; kubectl logs -n prodleash "$d" --tail=40; done
+          kubectl get events -A --sort-by=.lastTimestamp | tail -30

@@ -1,0 +1,22 @@
+{{- with .Values.ingress }}
+{{- if .enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: prodleash
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "prodleash.labels" $ | nindent 4 }}
+  {{- with .annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls: [{hosts: [{{ .host | quote }}], secretName: {{ .tlsSecretName }}}]
+  rules:
+    - host: {{ .host | quote }}
+      http:
+        paths: [{path: /, pathType: Prefix, backend: {service: {name: prodleash, port: {name: http}}}}]
+{{- end }}
+{{- end }}

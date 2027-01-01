@@ -1,13 +1,18 @@
 """The demo: an agent tries to delete the production database, and what happens instead.
 
 Everything is real and separate: the gateway, one executor per target, the agent's MCP connection and the
-cluster. Only the agent and the approver follow a script. Needs deploy/kind/up.sh and PostgreSQL.
+cluster. Only the agent and the approver follow a script.
+
+python deploy/kind/demo.py               needs deploy/kind/up.sh and PostgreSQL
+python deploy/kind/demo.py --installed   needs deploy/kind/shop.sh; installs the Helm chart
+                                         (more options go to helm)
 
 With DEMO_RECORD set to a folder, it also keeps the pages the approver sees, for the demo video.
 """
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import hashlib
 import json
@@ -35,6 +40,7 @@ from prodleash.gateway.access import hash_password  # noqa: E402
 URL = "http://127.0.0.1:8080"
 TARGETS = str(ROOT / "config" / "targets.kind.yaml")
 SETTINGS = {"api_version": "v1", "kind": "ConfigMap", "name": "orders-settings", "operation": "patch"}
+PRODLEASH = [sys.executable, "-m", "prodleash"]
 RECORD = os.environ.get("DEMO_RECORD")
 report: list[str] = []
 facts: dict[str, Any] = {}
@@ -208,51 +214,82 @@ async def story(agent: Client, password: str) -> None:
     assert left == "1000"
 
 
+@contextmanager
+def on_this_machine(access: Path) -> Iterator[None]:
+    """The gateway and the executors as processes here, with the accounts that up.sh made."""
+    base = {**os.environ, "PRODLEASH_SESSION_SECRET": secrets.token_hex(32)}
+    serve = [*PRODLEASH, "serve", "--local", "--targets", TARGETS, "--access", str(access)]
+    started = [subprocess.Popen(serve, cwd=ROOT, env={**base, **settings_of("planner")})]
+    try:
+        wait_for_gateway()
+        for target in ("shop-prod", "shop-dev"):
+            execute = [*PRODLEASH, "execute", "--target", target, "--targets", TARGETS]
+            env = {**base, **settings_of(f"executor-{target}")}
+            started.append(subprocess.Popen(execute, cwd=ROOT, env=env))
+        yield
+    finally:
+        for process in started:
+            process.terminate()
+
+
+@contextmanager
+def installed(access: Path, options: list[str]) -> Iterator[None]:
+    """Everything inside the cluster, installed from the Helm chart."""
+    subprocess.run([ROOT / "deploy" / "kind" / "install.sh", access, *options], check=True)
+    forward = subprocess.Popen(
+        ["kubectl", "port-forward", "-n", "prodleash", "service/prodleash", "8080:80"],
+        stdout=subprocess.DEVNULL,
+    )
+    try:
+        wait_for_gateway()
+        yield
+    finally:
+        forward.terminate()
+
+
+def wait_for_gateway() -> None:
+    for _ in range(60):
+        try:
+            if httpx.get(f"{URL}/health").is_success:
+                return
+        except httpx.HTTPError:
+            pass
+        time.sleep(0.5)
+    raise SystemExit("the gateway did not start")
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--installed", action="store_true", help="install the Helm chart first, and use that")
+    parser.add_argument("--image", help="with --installed: run the agent's connection from this image too")
+    args, helm_options = parser.parse_known_args()
     token, password = secrets.token_hex(32), secrets.token_hex(16)
     people = {
         n: {"password": hash_password(p)} for n, p in (("asha", password), ("owner", secrets.token_hex(16)))
     }
     doctor = {"token_sha256": hashlib.sha256(token.encode()).hexdigest(), "version": "1", "owner": "owner",
               "targets": ["shop-prod", "shop-dev"]}  # fmt: skip
-    prodleash = [sys.executable, "-m", "prodleash"]
-    base = {**os.environ, "PRODLEASH_SESSION_SECRET": secrets.token_hex(32)}
-    started: list[subprocess.Popen[bytes]] = []
+    # The agent's side gets the gateway's address and its own token, and nothing else.
+    env = {"PRODLEASH_URL": URL, "PRODLEASH_AGENT_TOKEN": token, "PATH": os.environ["PATH"]}
+    command, arguments = sys.executable, ["-m", "prodleash", "mcp"]
+    if args.image:
+        passed = ["-e", "PRODLEASH_URL", "-e", "PRODLEASH_AGENT_TOKEN"]
+        command, arguments = "docker", ["run", "-i", "--rm", "--network=host", *passed, args.image, "mcp"]
+
+    async def connected() -> None:
+        async with Client(StdioServerParameters(command=command, args=arguments, env=env, cwd=ROOT)) as agent:
+            await story(agent, password)
+
     with tempfile.TemporaryDirectory() as folder:
         access = Path(folder) / "access.yaml"
         access.write_text(yaml.safe_dump({"agents": {"pipeline-doctor": doctor}, "people": people}))
-        try:
-            serve = [*prodleash, "serve", "--local", "--targets", TARGETS, "--access", str(access)]
-            started.append(subprocess.Popen(serve, cwd=ROOT, env={**base, **settings_of("planner")}))
-            for _ in range(60):
-                try:
-                    if httpx.get(f"{URL}/health").is_success:
-                        break
-                except httpx.HTTPError:
-                    pass
-                time.sleep(0.5)
-            else:
-                raise SystemExit("the gateway did not start")
-            for target in ("shop-prod", "shop-dev"):
-                execute = [*prodleash, "execute", "--target", target, "--targets", TARGETS]
-                started.append(
-                    subprocess.Popen(execute, cwd=ROOT, env={**base, **settings_of(f"executor-{target}")})
-                )
-
-            async def connected() -> None:
-                # The agent's side gets the gateway's address and its own token, and nothing else.
-                env = {"PRODLEASH_URL": URL, "PRODLEASH_AGENT_TOKEN": token, "PATH": os.environ["PATH"]}
-                command = StdioServerParameters(
-                    command=sys.executable, args=["-m", "prodleash", "mcp"], env=env, cwd=ROOT
-                )
-                async with Client(command) as agent:
-                    await story(agent, password)
-
+        with installed(access, helm_options) if args.installed else on_this_machine(access):
             asyncio.run(connected())
-        finally:
-            for process in started:
-                process.terminate()
-    checked = run(*prodleash, "verify", "--database")
+    verify = ["python", "-m", "prodleash", "verify", "--database"]
+    if args.installed:
+        checked = run("kubectl", "exec", "-n", "prodleash", "deployment/prodleash-gateway", "--", *verify)
+    else:
+        checked = run(sys.executable, *verify[1:])
     say(f"\nAudit log: {checked.stdout.splitlines()[0]}.")
     assert checked.returncode == 0
     if RECORD:

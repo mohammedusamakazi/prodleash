@@ -1,0 +1,23 @@
+# A throwaway database for trying ProdLeash out. Its data is gone when the pod is.
+apiVersion: v1
+kind: Service
+metadata: {name: prodleash-db}
+spec:
+  selector: {app: prodleash-db}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: prodleash-db}
+spec:
+  selector: {matchLabels: {app: prodleash-db}}
+  template:
+    metadata: {labels: {app: prodleash-db}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: postgres:17.12-trixie
+          env: [{name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: prodleash-db, key: password}}}]
+          readinessProbe: {exec: {command: [pg_isready, -U, postgres, -h, 127.0.0.1]}, periodSeconds: 2}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 256Mi}}

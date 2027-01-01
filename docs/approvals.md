@@ -38,8 +38,9 @@ approved.** The final write names the exact version that was checked, and the cl
 If the cluster gives no clear answer, the change is marked `unclear` and left to a person. It is never tried twice.
 
 ## The lock
-Namespaces labelled `prodleash.dev/managed=true` refuse writes from every service account except that namespace's
-executor and Kubernetes itself ([lock.yaml](../deploy/prodleash/lock.yaml)). CI gives a stray account full admin rights in
+The namespaces of every registered target refuse writes from all service accounts except that target's executor and
+Kubernetes itself ([policies.yaml](../deploy/helm/prodleash/templates/policies.yaml)). They are matched by name, so
+changing a label does not unlock them. CI gives a stray account full admin rights in
 production and checks that it still cannot delete the database's disk.
 
 ## Limits
@@ -50,7 +51,8 @@ production and checks that it still cannot delete the database's disk.
   several small changes add up to a large one.
 
 ## Run it
-Each part is one command, configured by environment variables. `deploy/kind/up.sh` writes the cluster settings for both.
+To install it in a cluster, see [install.md](install.md). For development, each part is one command, configured by
+environment variables. `deploy/kind/up.sh` writes the cluster settings for both.
 
 ```bash
 export PRODLEASH_DATABASE_URL=postgresql://...

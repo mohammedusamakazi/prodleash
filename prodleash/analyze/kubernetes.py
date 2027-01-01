@@ -50,7 +50,6 @@ POLICY_SCOPE = {
     "matchResources",
     "rules",
 }
-LOCK = "prodleash.dev/managed"  # see deploy/prodleash/lock.yaml
 POD_SECURITY = "pod-security.kubernetes.io/enforce"
 POD_SECURITY_LEVELS = ["privileged", "baseline", "restricted"]
 # Changed fields we understand, per kind. Any other changed field on these kinds is I3.
@@ -229,8 +228,6 @@ def _service_account(obj: dict[str, Any]) -> set[str]:
 
 def _namespace_labels(name: str, before: dict[str, Any], after: dict[str, Any]) -> Iterator[Finding]:
     old, new = dig(before, "metadata", "labels") or {}, dig(after, "metadata", "labels") or {}
-    if old.get(LOCK) == "true" != new.get(LOCK):
-        yield Finding(Impact.I4, f"{name}: agents could write here without ProdLeash")
 
     def level(labels: dict[str, Any]) -> int:
         value = labels.get(POD_SECURITY)

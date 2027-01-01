@@ -38,6 +38,9 @@ jobs:
       - uses: azure/setup-kubectl@v4
         with:
           version: ${{ env.KUBECTL_VERSION }}
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
       - name: Start the cluster and install the dependencies
         run: |
           pip install -q -r requirements-dev.txt &

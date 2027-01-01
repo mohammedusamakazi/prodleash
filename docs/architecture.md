@@ -33,7 +33,7 @@ flowchart LR
 - **Shadow mode on the command line:** you give it a change, it decides and records. Nothing is executed. This is the only
   way for Terraform and pipelines so far.
 - **The gateway, for Kubernetes:** agents propose over MCP, and approved changes are carried out. The steps are in
-  [approvals.md](approvals.md).
+  [approvals.md](approvals.md), and the installation in [install.md](install.md).
 
 ## How the impact is worked out
 Every rule that matches adds a finding. **The most severe one decides**, so a dangerous line cannot hide among harmless ones.
