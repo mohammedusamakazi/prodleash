@@ -79,7 +79,7 @@ def test_a_larger_server(reader: Sandbox) -> None:
     assert first.changes and first.decision.impact < Impact.I4 and first.decision.outcome is not Outcome.BLOCK
     assert first.change == second.change
     assert first.hash == second.hash, "the same change has the same hash"
-    other = make_plan("a" * 40, TARGET, reader, lambda t, c: edited("= 90", "= 91"), lock=False)
+    other = make_plan("a" * 40, TARGET, reader, lambda t, c: edited("= 90", "= 120"), lock=False)
     assert other.hash != first.hash
 
 
