@@ -2,3 +2,4 @@
 !requirements.txt
 !prodleash/
 **/__pycache__
+!deploy/sandbox/tofu.rc
