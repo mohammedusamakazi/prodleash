@@ -17,7 +17,7 @@ import signal
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import psycopg
 from pydantic import Field, ValidationError
@@ -125,7 +125,9 @@ def _serve(args: argparse.Namespace) -> int:
     access, provider = load_access(args.access), Provider.from_environment()
     if provider is None and any(not p.password for p in access.people.values()):
         raise ValueError("people with a company account need PRODLEASH_OIDC_ISSUER to be set")
-    gateway = Gateway(store, access, load_targets(args.targets), *connect())
+    targets = load_targets(args.targets)
+    only_terraform = bool(targets) and all(t.terraform for t in targets.values())
+    gateway = Gateway(store, access, targets, *((None, None) if only_terraform else connect()))
     app = create_app(gateway, Sessions(session_secret()), secure_cookie=not args.local, provider=provider)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning", server_header=False)
     return 0
@@ -135,7 +137,28 @@ def _execute(args: argparse.Namespace) -> int:
     targets = load_targets(args.targets)
     if args.target not in targets:
         raise Refused(f"target {args.target} is not registered")
-    executor = Executor(_database(), args.target, targets[args.target], *connect())
+    if targets[args.target].terraform:
+        raise Refused("carrying out Terraform changes is not built yet")
+    return _work(Executor(_database(), args.target, targets[args.target], *connect()), args.once)
+
+
+def _plan_terraform(args: argparse.Namespace) -> int:
+    from prodleash.terraform.plan import Sandbox
+    from prodleash.terraform.planner import Planner
+    from prodleash.terraform.repository import fetch
+
+    target = load_targets(args.targets).get(args.target)
+    if target is None or target.terraform is None:
+        raise Refused(f"{args.target} is not a registered Terraform target")
+    sandbox = Sandbox(os.environ.get("PRODLEASH_SANDBOX_SOCKET", "/run/sandbox/socket"))
+    return _work(Planner(_database(), args.target, target, sandbox, fetch), args.once)
+
+
+class Worker(Protocol):
+    def run_next(self) -> tuple[int, str, str] | None: ...
+
+
+def _work(worker: Worker, once: bool) -> int:
     stopping = False
 
     def stop(*_: object) -> None:
@@ -145,16 +168,16 @@ def _execute(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGTERM, stop)
     while not stopping:
         try:
-            done = executor.run_next()
+            done = worker.run_next()
         except (psycopg.OperationalError, psycopg.errors.UndefinedTable) as error:
-            if args.once:
+            if once:
                 raise ValueError(f"the database is not ready ({type(error).__name__})") from None
             print(f"waiting for the database ({type(error).__name__})", flush=True)
             time.sleep(5)
             continue
         if done:
             print(f"change {done[0]}: {done[1]}, {redact(done[2])}", flush=True)
-        elif args.once:
+        elif once:
             return 0
         else:
             time.sleep(2)
@@ -204,6 +227,11 @@ def main(argv: list[str] | None = None) -> int:
     execute.add_argument("--targets", type=Path, default=Path("config/targets.yaml"))
     execute.add_argument("--once", action="store_true", help="stop when nothing is ready")
     execute.set_defaults(run=_execute)
+    planner = commands.add_parser("plan-terraform", help="plan and judge proposed commits for one target")
+    planner.add_argument("--target", required=True)
+    planner.add_argument("--targets", type=Path, default=Path("config/targets.yaml"))
+    planner.add_argument("--once", action="store_true", help="stop when nothing is waiting")
+    planner.set_defaults(run=_plan_terraform)
     commands.add_parser("mcp", help="connect an agent to the gateway").set_defaults(run=_mcp)
     commands.add_parser("hash-password", help="for config/access.yaml").set_defaults(run=_hash_password)
     two = commands.add_parser("verify", help="check that the audit log is intact")

@@ -1,36 +1,44 @@
 {% extends "base.html" %}
 {% set parts = c.object.split("/") %}
+{% set terraform = c.shown.operation == "terraform" %}
 {% block title %}Change {{ c.id }}{% endblock %}
 {% block main %}
-<h1>{{ {"patch": "Change", "create": "Create", "delete": "Delete"}[c.shown.operation] }} {{ parts[-3] }} {{ parts[-1] }}</h1>
+<h1>{% if terraform %}Apply commit {{ c.shown.commit[:12] }}{% else %}{{ {"patch": "Change", "create": "Create", "delete": "Delete"}[c.shown.operation] }} {{ parts[-3] }} {{ parts[-1] }}{% endif %}</h1>
 <p class="muted">Change {{ c.id }}, proposed by {{ c.agent }} for {{ c.target }}</p>
 {% if problem %}<p class="stop" role="alert">{{ problem }}</p>{% endif %}
 
 <div class="box"><dl>
   <dt>Status</dt><dd><strong>{{ c.status }}</strong>{% if c.result %}: {{ c.result }}{% endif %}</dd>
-  <dt>Judged as</dt><dd>{{ meaning | capitalize }} ({{ c.impact }}, {{ c.environment }})</dd>
+  {% if c.change_hash %}<dt>Judged as</dt><dd>{{ meaning | capitalize }} ({{ c.impact }}, {{ c.environment }})</dd>{% endif %}
   {% if c.shown.reaches %}<dt>Reaches outside its target</dt><dd class="stop">{{ c.shown.reaches | join(", ") }}</dd>{% endif %}
-  <dt>Namespace</dt><dd>{{ parts[-2] or "none (whole cluster)" }}</dd>
+  {% if terraform %}<dt>Commit</dt><dd class="value">{{ c.shown.commit }}</dd>
+  {% else %}<dt>Namespace</dt><dd>{{ parts[-2] or "none (whole cluster)" }}</dd>{% endif %}
   {% if c.status == "waiting" %}<dt>Expires</dt><dd>{{ c.expires_at.strftime("%H:%M %Z") }}</dd>{% endif %}
 </dl></div>
 
-<h2>Why</h2>
-<ul>{% for reason in c.shown.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+{% if c.status == "planning" %}<p>The code is being checked and planned. Reload this page in a minute.</p>{% endif %}
+{% if c.shown.reasons %}<h2>Why</h2>
+<ul>{% for reason in c.shown.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
 
-<h2>Facts read from the live system</h2>
+{% if terraform %}{% if c.shown.resources %}<h2>What happens to each resource</h2>
+<div class="scroll"><table>
+{% for what, address in c.shown.resources %}<tr><td{% if "DELETE" in what %} class="stop"{% endif %}>{{ what }}</td><td class="value">{{ address }}</td></tr>
+{% endfor %}</table></div>{% endif %}
+{% else %}<h2>Facts read from the live system</h2>
 <div class="box"><dl>
 {% for name, value in c.shown.facts.items() %}
   <dt>{{ name | replace("_", " ") | capitalize }}</dt><dd>{{ value | join(", ") if value is sequence and value is not string else value }}</dd>
 {% else %}<dt>None apply</dt><dd></dd>{% endfor %}
-</dl></div>
+</dl></div>{% endif %}
 
-<h2>What changes</h2>
+{% if c.change_hash %}<h2>{{ "New values" if terraform else "What changes" }}</h2>
 {% if c.shown.operation == "delete" %}<p class="stop">The whole object is deleted.</p>
 {% elif c.shown.lines %}
 <div class="scroll"><table><tr><th>Setting</th><th>Now</th><th>After</th></tr>
 {% for path, old, new in c.shown.lines %}<tr><td class="value">{{ path }}</td><td class="value">{{ old }}</td><td class="value">{{ new }}</td></tr>
 {% endfor %}</table></div>
-{% else %}<p>Nothing.</p>{% endif %}
+{% if c.shown.left_out %}<p class="stop">{{ c.shown.left_out }} more lines are not shown. Look at the commit before you approve.</p>{% endif %}
+{% else %}<p>Nothing.</p>{% endif %}{% endif %}
 
 <h2>The agent's own explanation <span class="muted">(not verified)</span></h2>
 <p class="box">{{ c.shown.agent_reason or "None given." }}</p>
@@ -52,5 +60,5 @@
 <form method="post" action="/changes/{{ c.id }}/wrong"><input type="hidden" name="form_token" value="{{ form_token }}">
 <button>This turned out to be wrong</button></form>{% endif %}
 {% if c.status == "shadow" %}<p>Only recorded. {{ c.agent }} is not trusted with this kind of change yet. See <a href="/trust">Trust</a>.</p>{% endif %}
-<p class="muted">Seal {{ c.seal[:16] }}. An approval covers this exact change and nothing else. If it makes something worse, it is taken back where possible.</p>
+<p class="muted">Seal {{ c.seal[:16] }}. An approval covers this exact change and nothing else. {% if terraform %}It is planned again before it is applied, and it cannot be taken back.{% else %}If it makes something worse, it is taken back where possible.{% endif %}</p>
 {% endblock %}

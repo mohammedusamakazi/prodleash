@@ -12,7 +12,7 @@
 <div class="scroll"><table>
 <tr><th>Change</th><th>Target</th><th>Agent</th><th>Impact</th><th>Status</th></tr>
 {% for c in rows %}
-<tr><td><a href="/changes/{{ c.id }}">{{ c.id }}: {{ c.shown.operation }} {{ c.object.split("/")[-3] }} {{ c.object.split("/")[-1] }}</a></td>
+<tr><td><a href="/changes/{{ c.id }}">{{ c.id }}: {% if c.shown.operation == "terraform" %}apply commit {{ c.shown.commit[:12] }}{% else %}{{ c.shown.operation }} {{ c.object.split("/")[-3] }} {{ c.object.split("/")[-1] }}{% endif %}</a></td>
 <td>{{ c.target }}</td><td>{{ c.agent }}</td><td>{{ c.impact }}</td><td>{{ c.status }}</td></tr>
 {% endfor %}
 </table></div>

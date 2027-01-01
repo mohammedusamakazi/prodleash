@@ -1,0 +1,6 @@
+# Only what is in the image. Nothing is ever downloaded.
+provider_installation {
+  filesystem_mirror {
+    path = "/providers"
+  }
+}

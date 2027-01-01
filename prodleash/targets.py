@@ -12,9 +12,20 @@ from prodleash.change import Strict
 from prodleash.impact import Environment
 
 
+class TerraformTarget(Strict):
+    """Where the code is, and where its state is kept. Set by people; an agent only names a commit."""
+
+    repo: str = Field(pattern=r"^(https|file)://[^\s@]+$")  # no password in the address
+    branch: str = Field(default="main", pattern=r"^[\w][\w./-]*$")
+    folder: str = Field(default=".", pattern=r"^(\.|[\w][\w.-]*(/[\w][\w.-]*)*)$")
+    providers: tuple[str, ...] = ("hashicorp/aws",)
+    state: dict[str, str] = Field(min_length=1)  # settings of the S3 backend: bucket, key, region
+
+
 class Target(Strict):
     environment: Environment
     namespaces: tuple[str, ...] = ()
+    terraform: TerraformTarget | None = None  # instead of namespaces
     cluster_wide: bool = False  # may this target change objects that belong to no namespace?
     unattended: bool = False  # may changes that the rules call harmless run with no person?
     soak_seconds: int = Field(default=30, ge=5, le=120)  # how long things must stay healthy after a change
@@ -27,6 +38,8 @@ class Target(Strict):
             raise ValueError("a cluster-wide target must be production, because it can affect everything")
         if self.unattended and self.environment is Environment.PROD:
             raise ValueError("a production target cannot be unattended")
+        if self.terraform and (self.namespaces or self.cluster_wide or self.unattended):
+            raise ValueError("a Terraform target has no namespaces, and is never unattended")
         return self
 
 
