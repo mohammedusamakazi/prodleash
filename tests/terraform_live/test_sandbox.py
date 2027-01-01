@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
-from pathlib import Path
 
 import pytest
 
@@ -13,44 +11,14 @@ from prodleash.impact import Environment, Impact, Outcome
 from prodleash.targets import Target, TerraformTarget
 from prodleash.terraform.code import Files
 from prodleash.terraform.plan import Sandbox, SandboxFailed, make_plan
-from tests.terraform_live.cloud import SHOP, URL, Folder, Keys, start
+from tests.terraform_live.boxes import IMAGE, STATE, run_sandbox
+from tests.terraform_live.cloud import SHOP, URL, Folder, start
 
-IMAGE = os.environ.get("PRODLEASH_TEST_SANDBOX", "")
 pytestmark = pytest.mark.skipif(not (URL and IMAGE), reason="needs the sandbox image and a stand-in for AWS")
-STATE = {
-    "bucket": "state",
-    "key": "shop",
-    "region": "us-east-1",
-    "use_path_style": "true",
-    "use_lockfile": "true",
-}
 TARGET = Target(
     environment=Environment.PROD, terraform=TerraformTarget(repo="https://example.com/shop.git", state=STATE)
 )
 CODE: Files = {"main.tf": (SHOP / "main.tf").read_bytes()}
-
-
-def run_sandbox(name: str, keys: Keys, folder: Path) -> Sandbox:
-    """As in the chart: no way out except to the cloud, nothing writable except memory, no rights."""
-    folder.mkdir(mode=0o777)
-    folder.chmod(0o777)
-    environment = {
-        **keys.env,
-        "AWS_ENDPOINT_URL": "http://moto:5000",
-        "PRODLEASH_DATABASE_URL": "postgres-secret",
-    }
-    flags = [f for k, v in environment.items() for f in ("-e", f"{k}={v}")]
-    subprocess.run(
-        ["docker", "run", "-d", "--name", name, "--network=inside", "--read-only", "--cap-drop=ALL",
-         "--security-opt=no-new-privileges", f"--user={os.getuid()}", "--tmpfs=/work:mode=1777",
-         "-v", f"{folder}:/run/sandbox", *flags, IMAGE],
-        check=True, capture_output=True,
-    )  # fmt: skip
-    for _ in range(50):
-        if (folder / "socket").exists():
-            return Sandbox(str(folder / "socket"))
-        subprocess.run(["sleep", "0.2"])
-    raise RuntimeError(subprocess.run(["docker", "logs", name], capture_output=True, text=True).stderr)
 
 
 @pytest.fixture(scope="module")

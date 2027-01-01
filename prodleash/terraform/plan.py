@@ -63,10 +63,15 @@ class Sandbox:
         except httpx.ConnectError:
             raise SandboxFailed("the sandbox is not running") from None
         except httpx.HTTPError as error:
-            raise SandboxFailed(f"the sandbox stopped answering ({type(error).__name__})", True) from None
-        answer: dict[str, Any] = response.json()
+            raise SandboxFailed(
+                f"the sandbox stopped answering ({type(error).__name__})", started=True
+            ) from None
+        try:
+            answer: dict[str, Any] = response.json()
+        except ValueError:
+            raise SandboxFailed("the sandbox gave no answer", started=True) from None
         if not response.is_success:
-            raise SandboxFailed(str(answer.get("error", "no reason given")))
+            raise SandboxFailed(str(answer.get("error", "no reason given")), response.status_code >= 500)
         return answer
 
     def plan(self, files: Files, state: dict[str, str], lock: bool) -> dict[str, Any]:

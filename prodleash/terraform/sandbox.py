@@ -51,7 +51,7 @@ def tofu(
         out.seek(0), err.seek(0)
         text, problem = out.read().decode(errors="replace"), err.read().decode(errors="replace")
     if code not in fine:
-        raise Failed(f"{args[0]} failed: {problem.strip()[-2000:]}")
+        raise Failed(f"{args[0]} failed: {problem.strip()[:2000]}")
     return code, text
 
 
