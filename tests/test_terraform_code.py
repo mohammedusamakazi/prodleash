@@ -1,6 +1,8 @@
 """Code that must be stopped before Terraform starts, and ordinary code that must not."""
 
+import contextlib
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +42,18 @@ def test_ordinary_code_is_accepted(example: dict[str, Any]) -> None:
 def test_too_much_code_is_refused() -> None:
     with pytest.raises(Refused, match="too large"):
         check_code({"main.tf": b"#" * (MAX_BYTES + 1)}, AWS)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["(" * 3000 + "1" + ")" * 3000, '"file' + " " * 30000 + '"', '"file' + "/**/" * 8000 + '"'],
+    ids=["brackets", "spaces", "comments"],
+)
+def test_code_cannot_keep_the_check_busy(value: str) -> None:
+    start = time.monotonic()
+    with contextlib.suppress(Refused):
+        check_code({"main.tf": f'output "x" {{ value = {value} }}'.encode()}, AWS)
+    assert time.monotonic() - start < 10
 
 
 @pytest.fixture

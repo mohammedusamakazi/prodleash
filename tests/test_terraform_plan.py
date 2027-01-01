@@ -181,6 +181,15 @@ def test_hidden_code_is_refused_before_anything_runs(cloud: CloudDesk) -> None:
     assert cloud.box.asked == []
 
 
+@pytest.mark.parametrize("change", [None, {"actions": ["explode"], "before": None, "after": {}}])
+def test_a_plan_of_an_unexpected_form_is_refused_and_the_planner_goes_on(
+    cloud: CloudDesk, change: Any
+) -> None:
+    cloud.box.plan = shown({"address": "aws_sqs_queue.q", "type": "aws_sqs_queue", "change": change})
+    cloud.ask()
+    assert cloud.plan()[0] == "refused"
+
+
 def test_nothing_to_do_is_said(cloud: CloudDesk) -> None:
     cloud.box.plan = shown()
     cloud.ask()

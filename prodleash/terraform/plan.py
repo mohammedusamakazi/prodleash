@@ -104,6 +104,15 @@ def make_plan(commit: str, target: Target, sandbox: Sandbox, fetch: Fetch, lock:
         answer = sandbox.plan(files, about.state, lock)
     except SandboxFailed as problem:
         raise Refused(f"no plan could be made: {redact(str(problem))}") from None
+    try:
+        return _judged(commit, target, answer)
+    except Refused:
+        raise
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        raise Refused(f"the plan has an unexpected form ({type(error).__name__})") from None
+
+
+def _judged(commit: str, target: Target, answer: dict[str, Any]) -> Planned:
     change = read_plan(answer["plan"])
     # Traffic is not measured, and saying so makes every rule assume that the service is in use.
     facts = Facts(unknown=("requests_per_second",))

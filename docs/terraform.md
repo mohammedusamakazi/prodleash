@@ -87,5 +87,5 @@ nothing matters. The [demo](../deploy/kind/terraform_demo.py) plays on every cha
 | A commit that is harmless, but the cloud changes before the approval | **Void:** nothing is applied |
 
 We wrote 48 attacks on the code check before the check itself, and it refused all of them the first time. It also refused
-2 of 9 ordinary examples, which is fixed. Reading the check again showed two more attacks it missed. They are
+2 of 9 ordinary examples, which is fixed. Attacking the finished check showed five more that it missed or only OpenTofu would have stopped. They are
 [all tests now](../tests/terraform_code.yaml). We wrote them ourselves, so expect that there are more.
