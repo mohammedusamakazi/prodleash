@@ -1,0 +1,27 @@
+# When another workflow fails, Pipeline Doctor looks for the cause. The answer is in this run's summary.
+# It is a separate project, pinned to one commit. It cannot change anything: the token only reads.
+name: diagnose
+
+on:
+  workflow_run:
+    workflows: [ci, cluster, install, security, terraform]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "Number of a failed run in this repository (empty: the newest)"
+        required: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  diagnose:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: mohammedusamakazi/pipeline-doctor@83fab5aa5bf94ab8f0ad644172a20a5489d590c0
+        with:
+          run: ${{ github.event.workflow_run.id || inputs.run }}
