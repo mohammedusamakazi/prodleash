@@ -52,6 +52,17 @@ jobs:
         run: make test
       - name: Release gates, and published results are current
         run: make evals
+      - name: Another project can install the rules, and ask for a decision
+        run: |
+          python -m venv /tmp/other && /tmp/other/bin/pip install -q .
+          cd /tmp && /tmp/other/bin/python - <<'EOF'
+          from prodleash.change import Facts, RerunJob
+          from prodleash.impact import Environment, Outcome
+          from prodleash.policy import decide
+          job = {"name": "migrate", "steps": ["alembic upgrade head"], "environment": "production"}
+          outcome = decide(RerunJob(operation="rerun_job", job=job), Facts(), Environment.PROD).outcome
+          assert outcome >= Outcome.ASK_ONE, outcome
+          EOF
       - name: The demo from the README
         run: make demo
       - name: Pipeline Doctor with scripted answers
