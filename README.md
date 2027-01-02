@@ -144,7 +144,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 | 10 minutes | [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md) |
 | An agent to connect | [Connect an agent](docs/connect-an-agent.md), [approvals](docs/approvals.md) and [company sign-in](docs/company-sign-in.md) |
 | Terraform code | [Terraform changes](docs/terraform.md) |
-| An agent to read | [Pipeline Doctor](examples/pipeline_doctor), and what happens when its model is talked round |
+| An agent that uses it | [Pipeline Doctor](https://github.com/mohammedusamakazi/pipeline-doctor), a separate project: it explains failed builds, and ProdLeash judges the repairs it suggests |
 | Longer | [How changes are labelled](docs/labelling.md), [results](docs/results.md), [design decisions](docs/adr/README.md), [the rules](prodleash/analyze) |
 
 ## Roadmap
@@ -155,7 +155,7 @@ has no effect on the decision. In these examples the facts are typed in. On a Ku
 | 1 | Impact check, policy, audit log, shadow mode | Done |
 | 2 | Live facts, agent connection (MCP), approvals, executor | Done for Kubernetes, and for Terraform on AWS, not yet tried with a real account |
 | 3 | [Verification and undo](docs/verify-and-undo.md), [earned autonomy](docs/earned-autonomy.md) | Done for Kubernetes, except approving in Slack |
-| 4 | [Pipeline Doctor](examples/pipeline_doctor), a demo agent | Works in shadow mode. With a [small open model](examples/pipeline_doctor/README.md#on-builds-that-really-failed) it found the cause of 23 of 28 real failures, but only 3 of 8 in two other repositories, and repaired few. ProdLeash blocked bad fixes and missed two, which it now catches |
+| 4 | A real agent behind the gate | Done in shadow mode: [Pipeline Doctor](https://github.com/mohammedusamakazi/pipeline-doctor) is now its own project. ProdLeash blocked some of its bad repairs and missed two, which it [now catches](tests/weakened_checks.yaml) |
 | 5 | Demo video, releases, [Helm chart](docs/install.md) | Done for Kubernetes |
 
 Found a way past it? See [SECURITY.md](SECURITY.md).
