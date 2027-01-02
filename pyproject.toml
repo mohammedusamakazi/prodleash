@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "prodleash"
 version = "0.4.0"
@@ -5,6 +9,14 @@ description = "A safety gateway between AI agents and production infrastructure.
 requires-python = ">=3.12"
 license = "MIT"
 authors = [{ name = "Mohammed Usama Kazi" }]
+# Enough to ask the rules for a decision from another project. The gateway needs all of requirements.txt.
+dependencies = ["pydantic>=2.14,<3"]
+
+[tool.setuptools.packages.find]
+include = ["prodleash*"]
+
+[tool.setuptools.package-data]
+"prodleash.gateway" = ["templates/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
