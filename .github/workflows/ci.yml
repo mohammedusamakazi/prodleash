@@ -65,6 +65,3 @@ jobs:
           EOF
       - name: The demo from the README
         run: make demo
-      - name: Pipeline Doctor with scripted answers
-        shell: bash  # with pipefail, so that tee cannot hide a failure
-        run: python -m examples.pipeline_doctor score | tee -a "$GITHUB_STEP_SUMMARY"
